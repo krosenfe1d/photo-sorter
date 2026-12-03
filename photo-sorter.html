@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Photo Sorter</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #f6f5f2; }
+  header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+           padding: 10px 16px; background: #f6f5f2; border-bottom: 1px solid #ddd;
+           view-transition-name: header; }   /* keeps sliding photos under the toolbar */
+  label { display: flex; align-items: center; gap: 8px; white-space: nowrap; color: #555; }
+  /* Divider line before each group: undo/delete, rename, size */
+  #undo, label { position: relative; margin-left: 13px;
+    &::before { content: ''; position: absolute; left: -11px; top: 4px; width: 1px; height: 22px; background: #ddd; } }
+  button, #newname { height: 30px; box-sizing: border-box; font: inherit; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+  button { padding: 0 12px; white-space: nowrap; cursor: pointer;
+    &:hover:not(:disabled) { filter: brightness(.95); }
+    &:disabled { opacity: .4; cursor: default; } }
+  .icon { width: 30px; padding: 0; font-size: 16px; }
+  #rename { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+  #del:not(:disabled) { color: #c0392b; }
+  #newname { width: 220px; padding: 0 8px; }
+  #help-btn { margin-left: auto; font-weight: 600; font-size: 14px; }
+  /* Help hangs below the ? button that opens it, wherever the toolbar has wrapped it to */
+  #help { position-area: bottom span-left; margin: 6px 0 0; width: 420px; padding: 4px 18px;
+          border: 1px solid #ddd; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); line-height: 1.5;
+    ul { padding-left: 18px; color: #444; } }
+  /* Photo numbers (1, 2…) follow the cards' order on screen automatically (counter n) */
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size, 200px), 1fr)); gap: 12px; padding: 16px; counter-reset: n; }
+  .card { position: relative; background: #fff; border-radius: 8px; overflow: hidden; cursor: grab; outline-offset: 2px; counter-increment: n;
+          view-transition-name: match-element;   /* photos slide to their new places on drop, delete and undo */
+    img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; pointer-events: none; }
+    div { padding: 4px 8px; color: #666; }
+    &::before { content: counter(n); position: absolute; top: 6px; left: 11px; color: #fff; text-shadow: 0 0 3px #000c; font-size: 11px; }
+    &.selected { outline: 3px solid #f0a020; } }
+  /* Drop marker: a pulsing bar in the gap before or after the photo under the pointer */
+  .before, .after { animation: pulse .5s infinite alternate; --x: -9px; }
+  .after { --x: 9px; }
+  @keyframes pulse { from { box-shadow: var(--x) 0 0 #0b4fd6; } to { box-shadow: var(--x) 0 0 #5d93f2; } }
+  #viewer { border: 0; background: none; color: #ddd;
+    &[open] { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    &::backdrop { background: rgba(0,0,0,.9); }
+    img { max-width: 92vw; max-height: 85vh; } }
+</style>
+</head>
+<body>
+<header>
+  <button id="open">Choose folder…</button>
+  <button id="refresh" class="icon" disabled title="Refresh from folder">⟳</button>
+  <button id="undo" class="icon" disabled title="Undo (⌘Z / Ctrl+Z)">↶</button>
+  <button id="del" disabled>Delete selected</button>
+  <label>Name <input id="newname" placeholder="keep each photo’s name"> <button id="rename" disabled>Rename…</button></label>
+  <label>Size <input id="size" type="range" min="100" max="500" value="200"></label>
+  <button class="icon" id="help-btn" popovertarget="help" title="Help">?</button>
+  <div id="help" popover>
+    <p><b>What it’s for</b><br>Drag photos into the order you want, then click <i>Rename…</i>: a number goes
+       in front of each name (01-kitchen, 02-deck…), so they keep that order everywhere: in Finder or File Explorer, on upload pages for listings and print services, and in email.</p>
+    <p><b>Private:</b> it runs entirely on your computer, in your browser. Nothing is uploaded or sent anywhere, and it works offline.</p>
+    <p><b>Safe:</b> nothing on disk changes until you rename or delete. Deleted photos go to a “deleted” subfolder,
+       and ↶ undoes anything. Photos are never altered: their quality and photo info (date taken, camera, location)
+       stay exactly as they were.</p>
+    <p><b>Selecting</b></p>
+    <ul><li>Click a photo to select it</li><li>⌘/Ctrl-click to add or remove a photo</li>
+        <li>Shift-click to select a range</li><li>Esc clears the selection</li></ul>
+    <p><b>Arranging</b></p>
+    <ul><li>Drag to reorder — the blue bar shows where it will land</li>
+        <li>Double-click to view large (← → flip, Esc/click outside closes)</li>
+        <li>Delete key or <i>Delete selected</i> moves photos to “deleted”</li>
+        <li>↶ or ⌘Z / Ctrl+Z undoes the last change</li></ul>
+    <p><b>Renaming</b></p>
+    <ul><li><i>Rename…</i> lists the new names, then puts 01, 02… in front of each name, in this order</li>
+        <li>Type a <i>Name</i> to use it for every photo, or leave it empty to keep each photo’s own name</li>
+        <li>Renaming again replaces the old number</li>
+        <li>⟳ re-reads the folder if it changed</li></ul>
+  </div>
+</header>
+<div id="grid"></div>
+<dialog id="viewer" closedby="any"><img><span></span></dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const grid = $('grid'), viewer = $('viewer');
+let dir, anchor, viewing;   // anchor: where Shift-click ranges start
+const history = [];   // one function per change that reverses it; newest last
+
+// The cards on screen are the only record of the photos: their order is the photo order,
+// and a card with the "selected" class is selected. Each card carries its file handle (h), name and image URL.
+const cards = () => [...grid.children];
+const selectedCards = () => [...grid.querySelectorAll('.selected')];
+const selectOnly = card => cards().forEach(c => c.classList.toggle('selected', c === card));
+
+// New name for the photo at position i: its number in front (01-, or 001- from 100 photos on), then the name typed
+// in the box or, if that's empty, the photo's own name minus the number an earlier rename put in front ("03-deck" → "deck").
+const newName = () => $('newname').value.trim();
+function targetName(card, i) {
+  const dot = card.fileName.lastIndexOf('.'), number = String(i + 1).padStart(Math.max(2, String(grid.children.length).length), '0');
+  return number + '-' + (newName() || card.fileName.slice(0, dot).replace(/^\d{1,3}-/, '')) + card.fileName.slice(dot);
+}
+// The first 15 lines of a list for a confirm box (Chrome cuts very long ones off).
+const shortList = lines => lines.slice(0, 15).join('\n') + (lines.length > 15 ? `\n…and ${lines.length - 15} more` : '');
+// Ask Chrome for permission to change files, then ask the user to confirm.
+const confirmEdit = async msg => (await dir.requestPermission({ mode: 'readwrite' })) === 'granted' && confirm(msg);
+window.onunhandledrejection = e => e.reason?.name !== 'AbortError' && alert(e.reason?.message || e.reason);
+
+$('open').onclick = async () => { dir = await showDirectoryPicker(); $('newname').value = ''; load(); };
+$('refresh').onclick = load;
+$('undo').onclick = () => history.pop()?.();
+$('newname').oninput = update;
+$('size').oninput = e => grid.style.setProperty('--size', e.target.value + 'px');
+
+// Read the photos in the folder, sorted by name, and make one card for each.
+async function load() {
+  cards().forEach(c => URL.revokeObjectURL(c.url));
+  const list = [];
+  for await (const h of dir.values()) {
+    if (h.kind === 'file' && /\.(jpe?g|png|webp|gif)$/i.test(h.name)) list.push(makeCard(h, URL.createObjectURL(await h.getFile())));
+  }
+  list.sort((a, b) => a.fileName.localeCompare(b.fileName, undefined, { numeric: true }));
+  grid.replaceChildren(...list);
+  $('refresh').disabled = false;
+  history.length = 0;   // the folder may have changed, so earlier undo steps no longer apply
+  update();
+}
+
+function makeCard(h, url) {
+  const card = Object.assign(document.createElement('div'), { className: 'card', draggable: true, h, url, fileName: h.name });
+  card.innerHTML = `<img src="${url}"><div></div>`;
+  card.lastChild.textContent = h.name;   // the number on the photo comes from a CSS counter
+  const after = e => e.offsetX > card.offsetWidth / 2;
+  card.onclick = e => select(card, e);
+  card.ondblclick = () => view(card);
+  card.ondragstart = e => {
+    if (!card.classList.contains('selected')) selectOnly(card);
+    // Dropped in another app (Finder/Explorer, mail…), Chrome saves the photo under its real name instead of the blob: URL's random ID.
+    e.dataTransfer.setData('DownloadURL', `application/octet-stream:${card.fileName}:${card.url}`);
+  };
+  card.ondragover = e => { e.preventDefault(); card.classList.toggle('after', after(e)); card.classList.toggle('before', !after(e)); };
+  card.ondragleave = () => card.classList.remove('before', 'after');
+  card.ondrop = e => moveSelected(card, after(e));
+  return card;
+}
+
+// Enable or disable the buttons to match the current state; runs by itself whenever the grid changes
+// (selection, order, names), so only changes outside the grid call it directly.
+function update() {
+  $('del').disabled = !selectedCards().length;
+  $('undo').disabled = !history.length;
+  $('rename').disabled = /[\/\\:]/.test(newName()) || cards().every((c, i) => c.fileName === targetName(c, i));
+}
+new MutationObserver(update).observe(grid, { subtree: true, childList: true, attributes: true });
+
+// Click: select just this photo. ⌘/Ctrl-click: add or remove it. Shift-click: select a range.
+function select(card, e) {
+  const all = cards();
+  if (e.shiftKey && anchor?.isConnected) {
+    const [a, b] = [all.indexOf(anchor), all.indexOf(card)].sort((x, y) => x - y);
+    all.slice(a, b + 1).forEach(c => c.classList.add('selected'));
+  } else if (e.metaKey || e.ctrlKey) card.classList.toggle('selected');
+  else selectOnly(card);
+  anchor = card;
+}
+
+// Remember the current order so undo can return to it; `undoFiles` reverses any change made on disk.
+function remember(undoFiles) {
+  const before = cards();
+  history.push(async () => { await undoFiles?.(); document.startViewTransition(() => grid.replaceChildren(...before)); });
+}
+
+// Move the selected photos, as a block, to just before (or after) the target photo.
+function moveSelected(target, after) {
+  if (target.classList.contains('selected')) return;
+  remember();
+  document.startViewTransition(() => target[after ? 'after' : 'before'](...selectedCards()));
+}
+
+$('del').onclick = async () => {
+  const doomed = selectedCards();
+  if (!await confirmEdit(`Move ${doomed.length} photo(s) to the "deleted" subfolder?\n\n${shortList(doomed.map(c => c.fileName))}`)) return;
+  const trash = await dir.getDirectoryHandle('deleted', { create: true });
+  for (const c of doomed) {
+    let name = c.fileName;
+    while (await trash.getFileHandle(name).then(() => true, () => false)) name = '_' + name; // never overwrite
+    await c.h.move(trash, name);
+  }
+  remember(async () => { for (const c of doomed) await c.h.move(dir, c.fileName); });
+  document.startViewTransition(() => doomed.forEach(c => c.remove()));
+};
+
+$('rename').onclick = async () => {
+  const todo = cards().map((c, i) => [c, targetName(c, i)]).filter(([c, name]) => c.fileName !== name);
+  if (!await confirmEdit(`Rename ${todo.length} photo(s)?\n\n${shortList(todo.map(([c, name]) => `${c.fileName}  →  ${name}`))}`)) return;
+  const oldNames = todo.map(([c]) => [c, c.fileName]);
+  remember(() => renameAll(oldNames));   // before renaming, so the grid changes find undo available
+  await renameAll(todo);
+};
+
+// Rename [card, newName] pairs, via temporary names so no file lands on a name another file still has.
+async function renameAll(pairs) {
+  for (const [c, name] of [...pairs.map(([c]) => [c, '.tmp-' + c.fileName]), ...pairs]) {
+    await c.h.move(name);
+    c.fileName = c.lastChild.textContent = name;
+    URL.revokeObjectURL(c.url);   // the old URL points at the old name and no longer reads
+    c.url = c.firstChild.src = URL.createObjectURL(await c.h.getFile());
+  }
+}
+
+// Large-photo viewer: ← → to flip, Esc or a click outside the photo to close (closedby).
+function view(card) {
+  if (!card) return;   // already at the first or last photo
+  viewing = card;
+  viewer.querySelector('img').src = card.url;
+  viewer.querySelector('span').textContent = `${cards().indexOf(card) + 1} of ${grid.children.length} · ${card.fileName}`;
+  if (!viewer.open) viewer.showModal();
+}
+
+document.onkeydown = e => {
+  if (e.target.tagName === 'INPUT') return;   // typing in the Name box
+  if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); $('undo').click(); }
+  else if (viewer.open) { if (e.key === 'ArrowLeft') view(viewing.previousElementSibling); if (e.key === 'ArrowRight') view(viewing.nextElementSibling); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') $('del').click();   // shortcuts press the buttons, so a disabled button blocks them too
+  else if (e.key === 'Escape' && !$('help').matches(':popover-open')) selectOnly(null);   // that Esc just closes help
+};
+
+// Scroll while dragging near the top or bottom of the window; clear the drop marker when a drag ends.
+document.ondragover = e => {
+  if (e.clientY < 120) scrollBy(0, -20);
+  if (e.clientY > innerHeight - 80) scrollBy(0, 20);
+};
+document.ondragend = () => grid.querySelectorAll('.before, .after').forEach(c => c.classList.remove('before', 'after'));
+</script>
+</body>
+</html>
