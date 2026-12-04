@@ -32,10 +32,11 @@ Requires a Chromium-based browser (Chrome, Edge…) on macOS, Windows or Linux, 
 - You confirm a list of `old → new` names before anything changes.
 - Deleted photos go into a `deleted` subfolder.
 - Undo reverses reordering, deleting and relabeling, including the changes on disk, and redo applies them again, until you close the page, choose another folder or press the refresh button. Undo and redo select the photos they changed and scroll to them.
-- The order you arrange is kept only on screen until you relabel. The refresh button keeps it; closing or reloading the page, or choosing a folder, asks first.
+- The order you arrange is kept only on screen until you relabel. Photos you moved show their name on a blue strip until then (or until the order matches the names again). The refresh button keeps the order and the strips; closing or reloading the page, or choosing a folder, asks first.
 - While files are being moved or a folder is read, the page ignores the mouse and keyboard; if that takes more than a moment the toolbar dims and **Busy** flashes on *Choose folder…*. Busy also flashes while photos are still loading, but then you can keep working.
 - Double-click a photo to view it large.
 - Drag a photo out to a folder or another app to copy it there under its real name. Files dragged in from outside are refused.
+- Light or dark, following your computer's appearance setting.
 - Changed photos in Finder or File Explorer while the page is open? Double-click an edited photo to refresh it; the refresh button re-reads the whole folder, keeping your order (new photos go at the end).
 
 ## Safe and private
@@ -58,13 +59,13 @@ This was refined over the course of two days, iterating with Claude Code.
 
 ### How it works
 
-Everything is in [`photo-sorter.html`](photo-sorter.html): about 400 lines of HTML, CSS and JavaScript, with no server, libraries or build step. The browser does almost all the work, using features that once needed a desktop app:
+Everything is in [`photo-sorter.html`](photo-sorter.html): about 450 lines of HTML, CSS and JavaScript, with no server, libraries or build step. The browser does almost all the work, using features that once needed a desktop app:
 
 - **Folder access**: the [File System Access API](https://developer.mozilla.org/docs/Web/API/File_System_API) opens a folder (read-only at first; write permission is asked only when you relabel or delete). Each file handle can be renamed or moved in place with `handle.move()`, so files never leave the folder and are never rewritten.
-- **The page is the data**: each photo is a card element holding its file handle. The order of the cards *is* the photo order, and a CSS class marks the selection, so there are no arrays to keep in sync.
+- **The page is the data**: each photo is a card element holding its file handle. The order of the cards *is* the photo order, and CSS classes mark the selection and the photos moved since the last relabel, so there are no arrays to keep in sync.
 - **Numbering**: a CSS counter numbers the cards, so numbers update by themselves after every move or delete.
 - **Animation**: the View Transitions API slides photos to their new places after a drop, delete or undo.
-- **Built-in elements**: native drag and drop for reordering; `<dialog>` for the large viewer (Esc or a click outside closes it); `popover` with anchor positioning for the help panel.
+- **Built-in elements**: native drag and drop for reordering; `<dialog>` for the large viewer (Esc or a click outside closes it); `popover` with anchor positioning for the help panel; CSS `light-dark()` colours for dark mode.
 - **Undo and redo**: every change records a step that reverses it, including the renames and moves on disk. Running a step returns its opposite, so undo and redo share the same code.
 - **Renaming safely**: a file whose name another photo is about to take first steps aside to a temporary name no other file has, so no file is ever renamed onto a name another file still has (compared ignoring capitals, as Mac and Windows do). The folder is listed first, so a file added outside the page that already has a new name stops the relabel before anything moves. Then each file takes its new name, six at a time, and its caption updates as it does.
 - **One rule for failures**: if a file move fails, the page reads the folder again instead of tracking half-done changes, so what you see always matches the disk.

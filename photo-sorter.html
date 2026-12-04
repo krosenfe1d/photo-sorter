@@ -4,52 +4,59 @@
 <meta charset="utf-8">
 <title>Photo Sorter</title>
 <style>
-  body { margin: 0; font: 14px system-ui, sans-serif; background: #f6f5f2; }
+  /* Light or dark, as set on the Mac or PC: each colour is light-dark(light, dark); color-scheme also switches Chrome's own
+     parts (slider, scrollbars, text). Page: the background; panel: buttons, photo cards, help; line: borders and dividers. */
+  :root { color-scheme: light dark; --page: light-dark(#f6f5f2, #1c1c1e); --panel: light-dark(#fff, #2c2c2e);
+          --line: light-dark(#ddd, #3a3a3c); --red: light-dark(#c0392b, #e5675a); }
+  body { margin: 0; font: 14px system-ui, sans-serif; background: var(--page); }
   header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-           padding: 10px 16px; background: #f6f5f2; border-bottom: 1px solid #ddd;
+           padding: 10px 16px; background: var(--page); border-bottom: 1px solid var(--line);
            view-transition-name: header; }   /* keeps sliding photos under the toolbar */
-  label { display: flex; align-items: center; gap: 8px; white-space: nowrap; color: #555; }
+  label { display: flex; align-items: center; gap: 8px; white-space: nowrap; color: light-dark(#555, #aaa); }
   /* Divider line before each group: undo/delete, relabel, size */
   #undo, label { position: relative; margin-left: 13px;
-    &::before { content: ''; position: absolute; left: -11px; top: 4px; width: 1px; height: 22px; background: #ddd; } }
-  button, #newname { height: 30px; box-sizing: border-box; font: inherit; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+    &::before { content: ''; position: absolute; left: -11px; top: 4px; width: 1px; height: 22px; background: var(--line); } }
+  button, #newname { height: 30px; box-sizing: border-box; font: inherit; border: 1px solid light-dark(#ccc, #48484a); border-radius: 6px; background: var(--panel); }
   button { padding: 0 12px; white-space: nowrap; cursor: pointer;
     &:hover:not(:disabled) { filter: brightness(.95); }
+    @media (prefers-color-scheme: dark) { &:hover:not(:disabled) { filter: brightness(1.3); } }   /* darker shows too little on dark */
     &:disabled { opacity: .4; cursor: default; } }
   .icon { width: 30px; padding: 0; font-size: 16px; }
   #rename { background: #2f6fde; border-color: #2f6fde; color: #fff; }
-  #del:not(:disabled) { color: #c0392b; }
+  #del:not(:disabled) { color: var(--red); }
   #newname { field-sizing: content; min-width: 220px; max-width: 400px; padding: 0 8px;   /* grows with a long name */
-    &:invalid { border-color: #c0392b; outline-color: #c0392b; } }   /* a character a file name can't have (pattern) */
+    &:invalid { border-color: var(--red); outline-color: var(--red); } }   /* a character a file name can't have (pattern) */
   #help-btn { margin-left: auto; font-weight: 600; font-size: 14px; }
   /* While the page is locked (photos inert: a folder being listed or files changed, see locked) or photos load (a card
      not read yet has no data-full), "Busy" blinks over Choose folder…: after ⅓ s, so quick changes don't flash it,
      and the button keeps its width. */
   #open { position: relative; }
   body:has(#grid[inert], .card:not([data-full])) #open::after { content: 'Busy'; position: absolute; inset: 0; display: grid;
-    place-items: center; background: #fff; border-radius: inherit; animation: show 0s .3s backwards, blink .6s .3s infinite alternate; }
+    place-items: center; background: var(--panel); border-radius: inherit; animation: show 0s .3s backwards, blink .6s .3s infinite alternate; }
   @keyframes show { from { visibility: hidden; } }
-  @keyframes blink { to { color: #bbb; } }
+  @keyframes blink { to { color: light-dark(#bbb, #777); } }
   /* While the page is locked (see locked) the toolbar looks it, like disabled buttons, after the same ⅓ s as "Busy";
      Choose folder… stays as it is, "Busy" shows on it. */
   header[inert] :is(button:not(#open, :disabled), input) { opacity: .4; cursor: default; animation: undim 0s .3s backwards; }
   @keyframes undim { from { opacity: 1; } }
   /* Help hangs below the ? button that opens it, wherever the toolbar has wrapped it to */
   #help { position-area: bottom span-left; margin: 6px 0 0; width: 500px; padding: 4px 18px;
-          border: 1px solid #ddd; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); line-height: 1.5;
-    ul { padding-left: 18px; color: #444; } }
+          background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); line-height: 1.5; color: light-dark(#444, #bbb);
+    b { color: CanvasText; }   /* headings in full black or white, the rest grey */
+    ul { padding-left: 18px; } }
   /* A message on its own line under the buttons (photos left out), until closed with × or the folder is read again */
-  #note { flex-basis: 100%; display: flex; gap: 8px; padding: 4px 4px 4px 12px; background: #fff6dc; border: 1px solid #eedca8;
-          border-radius: 6px; color: #555; white-space: pre-line;
+  #note { flex-basis: 100%; display: flex; gap: 8px; padding: 4px 4px 4px 12px; background: light-dark(#fff6dc, #3a3222); border: 1px solid light-dark(#eedca8, #5c4b2a);
+          border-radius: 6px; color: light-dark(#555, #ddd); white-space: pre-line;
     &[hidden] { display: none; }
     span { flex: 1; align-self: center; } }
   /* Photo numbers (1, 2…) follow the cards' order on screen automatically (counter n) */
   #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size, 200px), 1fr)); gap: 12px; padding: 16px; counter-reset: n; }
-  .card { position: relative; background: #fff; border-radius: 8px; overflow: hidden; cursor: grab; outline-offset: 2px; counter-increment: n;
-    img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; pointer-events: none; background: #cfccc5; }   /* grey until the photo arrives */
-    &::after { content: attr(data-name); display: block; padding: 4px 8px; color: #666; overflow-wrap: anywhere; }   /* caption: the file name, all of it */
+  .card { position: relative; background: var(--panel); border-radius: 8px; overflow: hidden; cursor: grab; outline-offset: 2px; counter-increment: n;
+    img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; pointer-events: none; background: light-dark(#cfccc5, #3a3a3c); }   /* grey until the photo arrives */
+    &::after { content: attr(data-name); display: block; padding: 4px 8px; color: light-dark(#666, #aaa); overflow-wrap: anywhere; }   /* caption: the file name, all of it */
     &::before { content: counter(n); position: absolute; top: 6px; left: 11px; color: #fff; text-shadow: 0 0 3px #000c; font-size: 11px; }
-    &.selected { outline: 3px solid #f0a020; } }
+    &.selected { outline: 3px solid #f0a020; }
+    &.moved::after { background: light-dark(#d7e4fb, #1f3a66); color: light-dark(#1d4fa8, #cfe0ff); } }   /* moved since the last relabel */
   /* Drop marker: a pulsing bar in the gap before or after the photo under the pointer */
   .before, .after { animation: pulse .5s infinite alternate; --x: -9px; }
   .after { --x: 9px; }
@@ -75,7 +82,7 @@
     <p><b>What it’s for</b><br>Drag photos into the order you want, then click <i>Relabel…</i>: a number goes
        in front of each name ([01] kitchen, [02] deck…), so they keep that order everywhere: in Finder or File Explorer, on upload pages for listings and print services, and in email.</p>
     <p><b>Private:</b> it runs entirely on your computer, in your browser. Nothing is uploaded or sent anywhere, and it works offline.</p>
-    <p><b>Safe:</b> nothing on disk changes until you relabel or delete. Deleted photos go to a “deleted” subfolder,
+    <p><b>Safe:</b> nothing in the folder changes until you relabel or delete. Deleted photos go to a “deleted” subfolder,
        and ↶ undoes your changes. Photo quality and info (date taken, camera, location)
        are never altered.</p>
     <p><b>Selecting</b></p>
@@ -109,11 +116,13 @@ let made = [];   // every card made by the latest load, on screen or deleted (un
 const ours = e => e.dataTransfer.types.includes('application/x-photo-sorter');
 const history = [], future = [];   // undo and redo steps, newest last (see step)
 
-// The cards on screen are the only record of the photos: their order is the photo order,
-// and a card with the "selected" class is selected. Each card carries its file handle (h), its file name in data-name
-// (shown as the caption), its thumbnail's URL in the img's src and the full photo's URL in data-full.
+// The cards on screen are the only record of the photos: their order is the photo order, a card with the "selected"
+// class is selected, and one with "moved" was moved since the last relabel (its caption shows it). Each card carries its
+// file handle (h), its file name in data-name (shown as the caption), its thumbnail's URL in the img's src and the full
+// photo's URL in data-full.
 const cards = () => [...grid.children];
 const selectedCards = () => [...grid.querySelectorAll('.selected')];
+const movedCards = () => [...grid.querySelectorAll('.moved')];
 const selectOnly = card => cards().forEach(c => c.classList.toggle('selected', c === card));
 
 // New name for the photo at position i: its number in brackets in front ("[01] ", "[001] " from 100 photos on), then the
@@ -177,9 +186,11 @@ async function load(again) {
   // A file left at a temporary name by a relabel that failed partway is still the photo it was.
   const real = name => name.replace(/^(\.tmp-)*/, '');
   const place = new Map(again ? cards().map((c, i) => [real(c.dataset.name), i]) : []), at = h => place.get(real(h.name)) ?? Infinity;
+  const moved = new Set(again ? cards().filter(c => c.classList.contains('moved')).map(c => real(c.dataset.name)) : []);
   handles.sort((a, b) => at(a) - at(b) || byName(a.name, b.name));
   made.forEach(c => { URL.revokeObjectURL(c.firstChild.src); URL.revokeObjectURL(c.dataset.full); });   // undo can't bring them back now
   const mine = made = handles.map(makeCard);   // a newer load (↻ or another folder) replaces them: this one stops then
+  made.forEach(c => c.classList.toggle('moved', moved.has(real(c.dataset.name))));
   grid.replaceChildren(...made);
   history.length = future.length = 0;   // the folder may have changed, so earlier undo/redo steps no longer apply
   update();
@@ -264,6 +275,8 @@ function update() {
   $('rename').disabled = !$('newname').validity.valid || cards().every((c, i) => c.dataset.name === targetName(c, i));
   // The viewer shows its photo again (it may have loaded, moved or been renamed), or closes if it has gone.
   if (viewer.open) viewing.isConnected ? view(viewing) : viewer.close();
+  // Once the names sort in screen order (relabeled, or moved back), nothing is left unsaved: no photo shows as moved.
+  if (grid.querySelector('.moved') && !unsaved()) movedCards().forEach(c => c.classList.remove('moved'));
 }
 new MutationObserver(update).observe(grid, { subtree: true, childList: true, attributeFilter: ['class', 'data-name', 'data-full'] });
 
@@ -279,21 +292,21 @@ function select(card, e) {
 }
 
 // Remember the current order so undo can return to it; `undoFiles` reverses a change made on disk, `redoFiles` makes it again.
-function remember(undoFiles, redoFiles) { history.push(step(cards(), selectedCards(), undoFiles, redoFiles)); future.length = 0; }
+function remember(undoFiles, redoFiles) { history.push(step(cards(), selectedCards(), movedCards(), undoFiles, redoFiles)); future.length = 0; }
 
 // An undo or redo step: run `files`, then show `order` with `chosen` (the photos the change was made to) selected and
-// scrolled into view, so you see where it happened. It returns its opposite, which goes back to the order it found
-// and runs `back`; so undoing makes a redo step and redoing makes an undo step.
-const step = (order, chosen, files, back) => async () => {
-  const now = cards();
+// scrolled into view, so you see where it happened, and the `moved` photos marked. It returns its opposite, which goes
+// back to the order and marks it found and runs `back`; so undoing makes a redo step and redoing makes an undo step.
+const step = (order, chosen, moved, files, back) => async () => {
+  const now = cards(), nowMoved = movedCards();
   if (files) await locked(files);   // a plain move has no files to change
   animate(() => {
     grid.replaceChildren(...order);
-    cards().forEach(c => c.classList.toggle('selected', chosen.includes(c)));
+    cards().forEach(c => { c.classList.toggle('selected', chosen.includes(c)); c.classList.toggle('moved', moved.includes(c)); });
     document.documentElement.style.scrollPaddingTop = header.offsetHeight + 12 + 'px';   // stop clear of the toolbar, however tall
     chosen.find(c => c.isConnected)?.scrollIntoView({ block: 'nearest' });
   });
-  return step(now, chosen, back, files);
+  return step(now, chosen, nowMoved, back, files);
 };
 
 // Make a change to the grid with the photos sliding to their new places (drop, delete, undo/redo). Only the cards on
@@ -311,7 +324,7 @@ function moveSelected(target, after) {
   order.splice(order.indexOf(target) + after, 0, ...chosen);
   if (order.every((c, i) => c === grid.children[i])) return;   // dropped where they already are: nothing to undo
   remember();
-  animate(() => target[after ? 'after' : 'before'](...selectedCards()));
+  animate(() => { target[after ? 'after' : 'before'](...chosen); chosen.forEach(c => c.classList.add('moved')); });
 }
 
 $('del').onclick = async () => {
