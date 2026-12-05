@@ -30,7 +30,7 @@
   /* While the page is locked (photos inert: a folder being listed or files changed, see locked) or photos load (a card
      not read yet has no data-full), "Busy" blinks over Choose folder…: after ⅓ s, so quick changes don't flash it,
      and the button keeps its width. */
-  #open { position: relative; }
+  #open { position: relative; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }   /* the folder's name once chosen */
   body:has(#grid[inert], .card:not([data-full])) #open::after { content: 'Busy'; position: absolute; inset: 0; display: grid;
     place-items: center; background: var(--panel); border-radius: inherit; animation: show 0s .3s backwards, blink .6s .3s infinite alternate; }
   @keyframes show { from { visibility: hidden; } }
@@ -79,8 +79,10 @@
   <label>Size <input id="size" type="range" min="100" max="500" value="200"></label>
   <button class="icon" id="help-btn" popovertarget="help" title="Help">?</button>
   <div id="help" popover>
-    <p><b>What it’s for</b><br>Drag photos into the order you want, then click <i>Relabel…</i>: a number goes
-       in front of each name ([01] kitchen, [02] deck…), so they keep that order everywhere: in Finder or File Explorer, on upload pages for listings and print services, and in email.</p>
+    <p><b>What it’s for</b><br>Manipulate a large folder of photos/images in place: change their order, set the new order by adding a number prefix
+       to their file names, optionally give them a meaningful file name, and delete the unwanted.</p>
+    <p>Numbered names keep the order everywhere: in Finder or File Explorer, on upload pages and in email. And meaningful file names are
+       searchable in cloud photo platforms like Google Photos.</p>
     <p><b>Private:</b> it runs entirely on your computer, in your browser. Nothing is uploaded or sent anywhere, and it works offline.</p>
     <p><b>Safe:</b> nothing in the folder changes until you relabel or delete. Deleted photos go to a “deleted” subfolder,
        and ↶ undoes your changes. Photo quality and info (date taken, camera, location)
@@ -90,7 +92,7 @@
         <li>Shift-click to select a range</li><li>Esc clears the selection</li></ul>
     <p><b>Arranging</b></p>
     <ul><li>Drag the selection or scroll around and then hold the Option/Alt key, either way a blue bar will pulse where the selection will be dropped, click the mouse and it’s done</li>
-        <li>Double-click to view large (← → flip, Esc/click outside closes)</li>
+        <li>Double-click or Space to view large (← → flip, Esc/click outside closes)</li>
         <li>Drag a photo out to Finder or File Explorer, an email or an upload page: it arrives under its own name</li>
         <li>Delete key or <i>Delete selected</i> moves photos to “deleted”</li>
         <li>↶ or ⌘Z / Ctrl+Z undoes the last change, ↷ or ⇧⌘Z / Ctrl+Y redoes it</li></ul>
@@ -162,12 +164,15 @@ $('open').onclick = async () => {
   const picked = await showDirectoryPicker();   // asked after the picker: Chrome opens it only straight after a click
   if (unsaved() && !confirm('The order on screen isn’t saved yet (Relabel… saves it). Open the folder anyway?')) return;
   dir = picked; $('newname').value = ''; load();
+  // The button and the tab show the folder's name (Chrome gives a page only the name, never the path).
+  Object.assign($('open'), { textContent: dir.name, title: 'Choose another folder…' }); document.title = `Photo Sorter – ${dir.name}`;
 };
 $('refresh').onclick = () => load(true);
 const replay = async (from, to) => from.length && to.push(await from.pop()());
 $('undo').onclick = () => replay(history, future);
 $('redo').onclick = () => replay(future, history);
 $('newname').oninput = update;
+$('newname').onkeydown = e => e.key === 'Enter' && !e.isComposing && $('rename').click();   // as in a form; not while an IME is composing
 $('size').oninput = e => grid.style.setProperty('--size', e.target.value + 'px');
 $('note').querySelector('button').onclick = closeNote;
 // A photo that won't show in the viewer was changed (rotated in Preview, say) or deleted outside this page since it was
@@ -419,6 +424,10 @@ function view(card) {
 document.onkeydown = e => {
   if (e.target === $('newname') || grid.inert) return;   // typing in the Name box, or files being changed (see locked)
   if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); $(e.shiftKey || e.key === 'y' ? 'redo' : 'undo').click(); }
+  else if ((e.key === ' ' || e.key === 'Enter') && !e.target.closest('button, input')) {   // as Quick Look; a focused button or slider keeps its own
+    e.preventDefault(); const first = grid.querySelector('.selected');
+    if (viewer.open) viewer.close(); else if (first) view(first);
+  }
   else if (viewer.open) { if (e.key === 'ArrowLeft') view(viewing.previousElementSibling); if (e.key === 'ArrowRight') view(viewing.nextElementSibling); }
   else if (e.key === 'Delete' || e.key === 'Backspace') $('del').click();   // shortcuts press the buttons, so a disabled button blocks them too
   else if (e.key === 'Escape' && !$('help').matches(':popover-open')) selectOnly(null);   // that Esc just closes help
