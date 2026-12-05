@@ -26,8 +26,8 @@ Requires a Chromium-based browser (Chrome, Edge…) on macOS, Windows or Linux, 
   deck.jpg      →  [02] deck.jpg
   IMG_4410.jpg  →  [03] IMG_4410.jpg
   ```
-- A name typed in the **Name** box is used for all of them instead: `[01] house.jpg`, `[02] house.jpg`…
-- From 100 photos on, the prefix has three digits (`[001] `), so the order always sorts right.
+- The 2-digit prefix increases to match the total photos in the folder, so the order always sorts right.
+- A name typed in the **Name** box changes the name of all photos or just those selected. Type `beach day`, and the selected become `[05] beach day.jpg`, `[06] beach day.jpg`… while the others keep their own names. Every photo still gets its number. The box empties after each relabel, ready for the next group.
 - Relabeling again replaces the earlier number, whatever its width. Only photos whose name changes are renamed. Other numbering styles (`3-bedroom.jpg`, `1. view.jpg`) are kept as part of the name.
 - You confirm a list of `old → new` names before anything changes.
 - Deleted photos go into a `deleted` subfolder.

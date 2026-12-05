@@ -24,7 +24,7 @@
   .icon { width: 30px; padding: 0; font-size: 16px; }
   #rename { background: #2f6fde; border-color: #2f6fde; color: #fff; }
   #del:not(:disabled) { color: var(--red); }
-  #newname { field-sizing: content; min-width: 220px; max-width: 400px; padding: 0 8px;   /* grows with a long name */
+  #newname { field-sizing: content; min-width: 270px; max-width: 400px; padding: 0 8px;   /* grows with a long name */
     &:invalid { border-color: var(--red); outline-color: var(--red); } }   /* a character a file name can't have (pattern) */
   #help-btn { margin-left: auto; font-weight: 600; font-size: 14px; }
   /* While the page is locked (photos inert: a folder being listed or files changed, see locked) or photos load (a card
@@ -74,7 +74,7 @@
   <button id="undo" class="icon" disabled title="Undo (⌘Z / Ctrl+Z)">↶</button>
   <button id="redo" class="icon" disabled title="Redo (⇧⌘Z / Ctrl+Y)">↷</button>
   <button id="del" disabled>Delete selected</button>
-  <label>Name <input id="newname" placeholder="keep each photo’s name" maxlength="200"
+  <label>Name <input id="newname" placeholder="keep name or enter to replace all" maxlength="200"
     pattern='[^\/\\:*?"<>\|]*' title='Can’t contain / \ : * ? " < > | (not allowed in file names on Mac or Windows)'> <button id="rename" disabled>Relabel…</button></label>
   <label>Size <input id="size" type="range" min="100" max="500" value="200"></label>
   <button class="icon" id="help-btn" popovertarget="help" title="Help">?</button>
@@ -96,7 +96,7 @@
         <li>↶ or ⌘Z / Ctrl+Z undoes the last change, ↷ or ⇧⌘Z / Ctrl+Y redoes it</li></ul>
     <p><b>Relabeling</b></p>
     <ul><li><i>Relabel…</i> prefix file names with [01] [02] .. asks if OK with examples</li>
-        <li><i>Name</i>… provide rename for all files; leave empty to keep existing names</li>
+        <li><i>Name</i>… provide a name for the selected photos, or for all if none are selected; leave empty to keep existing names</li>
         <li>Relabeling again replaces the old number</li>
         <li>Edited a photo in another app meanwhile? Double-click it to refresh it</li>
         <li>Added, renamed or deleted photos in Finder or File Explorer? ↻ re-reads the folder and keeps your order</li></ul>
@@ -125,14 +125,19 @@ const selectedCards = () => [...grid.querySelectorAll('.selected')];
 const movedCards = () => [...grid.querySelectorAll('.moved')];
 const selectOnly = card => cards().forEach(c => c.classList.toggle('selected', c === card));
 
-// New name for the photo at position i: its number in brackets in front ("[01] ", "[001] " from 100 photos on), then the
-// name typed in the box or, if that's empty, the photo's own name minus the number an earlier relabel put in front
+// New name for the photo at position i: its number in brackets in front ("[01] ", "[001] " from 100 photos on), then
+// `typed` or, if that's empty, the photo's own name minus the number an earlier relabel put in front
 // ("[03] deck" → "deck"). Real names don't start with "[digits] ", so any earlier number is recognised, whatever its width.
 // ".tmp-" in front (from a relabel that failed partway, see renameAll) goes too, so relabeling again repairs the name.
-const newName = () => $('newname').value.trim();
-function targetName(card, i) {
+function targetName(card, i, typed) {
   const number = String(i + 1).padStart(Math.max(2, String(grid.children.length).length), '0');
-  return card.dataset.name.replace(/^(?:\.tmp-)*(?:\[\d+\] )?(.*)(\.\w+)$/, (_, name, ext) => `[${number}] ${newName() || name}${ext}`);
+  return card.dataset.name.replace(/^(?:\.tmp-)*(?:\[\d+\] )?(.*)(\.\w+)$/, (_, name, ext) => `[${number}] ${typed || name}${ext}`);
+}
+// [card, new name] for every photo, in screen order. Every photo gets its number; the name typed in the box goes to the
+// selected photos, or to all of them when none is selected.
+function targetNames() {
+  const typed = $('newname').value.trim(), some = grid.querySelector('.selected');
+  return cards().map((c, i) => [c, targetName(c, i, !some || c.classList.contains('selected') ? typed : '')]);
 }
 // The first 15 lines of a list for a confirm box (Chrome cuts very long ones off).
 const shortList = lines => lines.slice(0, 15).join('\n') + (lines.length > 15 ? `\n…and ${lines.length - 15} more` : '');
@@ -272,7 +277,8 @@ function update() {
   $('undo').disabled = !history.length;
   $('redo').disabled = !future.length;
   // Off for a name with characters a file name can't have (the box's pattern), or when every name is already right.
-  $('rename').disabled = !$('newname').validity.valid || cards().every((c, i) => c.dataset.name === targetName(c, i));
+  $('rename').disabled = !$('newname').validity.valid || targetNames().every(([c, name]) => c.dataset.name === name);
+  $('newname').placeholder = `keep name or enter to replace ${grid.querySelector('.selected') ? 'selected' : 'all'}`;
   // The viewer shows its photo again (it may have loaded, moved or been renamed), or closes if it has gone.
   if (viewer.open) viewing.isConnected ? view(viewing) : viewer.close();
   // Once the names sort in screen order (relabeled, or moved back), nothing is left unsaved: no photo shows as moved.
@@ -347,11 +353,12 @@ $('del').onclick = async () => {
 };
 
 $('rename').onclick = async () => {
-  const todo = cards().map((c, i) => [c, targetName(c, i)]).filter(([c, name]) => c.dataset.name !== name);
+  const todo = targetNames().filter(([c, name]) => c.dataset.name !== name);
   if (!await confirmEdit(`Relabel ${todo.length} photo(s)?\n\n${shortList(todo.map(([c, name]) => `${c.dataset.name}  →  ${name}`))}`)) return;
   const oldNames = todo.map(([c]) => [c, c.dataset.name]);
   remember(() => renameAll(oldNames), () => renameAll(todo));   // before renaming, so the grid changes find undo available
   await locked(() => renameAll(todo));
+  $('newname').value = ''; update();   // so the next photos selected don't get this name by mistake
 };
 
 // Rename [card, newName] pairs. A file whose current name another photo is about to take first steps aside to a

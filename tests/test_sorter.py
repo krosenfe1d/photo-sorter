@@ -241,7 +241,7 @@ async def main():
 
         # Number always in front as "[NN] "; empty box keeps each name minus a "[digits] " an earlier relabel put in front (any width).
         # Other leading numbers are kept: dates, "3-bedroom", "1. view", and old-style "01-" names.
-        T = lambda box, name: pg.evaluate("([b, n]) => { $('newname').value = b; return targetName({dataset:{name:n}}, 0) }", [box, name])
+        T = lambda box, name: pg.evaluate("([b, n]) => targetName({dataset:{name:n}}, 0, b)", [box, name])
         for box, name, want in [('','kitchen.jpg','[01] kitchen.jpg'), ('','[03] Bedroom 2.jpg','[01] Bedroom 2.jpg'), ('','Bedroom 2.jpg','[01] Bedroom 2.jpg'),
                                 ('','[001] deck.jpg','[01] deck.jpg'), ('','[0863] kitchen.jpg','[01] kitchen.jpg'), ('','[0001] 2023-07-12 beach.jpg','[01] 2023-07-12 beach.jpg'),
                                 ('','1. view.jpg','[01] 1. view.jpg'), ('','2023-07-12 beach.jpg','[01] 2023-07-12 beach.jpg'), ('','3-bedroom.jpg','[01] 3-bedroom.jpg'),
@@ -276,11 +276,23 @@ async def main():
         await pg.click('#rename')
         await check('renaming again replaces old numbers', N, ['[01] pp-photo-05.png','[02] pp-photo-06.png','[03] pp-photo-01.png','[04] pp-photo-02.png','[05] pp-photo-03.png','[06] pp-photo-04.png'])
         await check('rename off when names match (keep names)', await pg.is_enabled('#rename'), False)
-        await pg.fill('#newname','beach house'); await pg.click('#rename')
-        await check('typed name for every photo', N, [f'[0{i}] beach house.png' for i in range(1, 7)])
+        await pg.keyboard.press('Escape'); await pg.fill('#newname','beach house'); await pg.click('#rename')
+        await check('typed name for every photo (none selected)', N, [f'[0{i}] beach house.png' for i in range(1, 7)])
         await check('typed name on disk', await names_on_disk(), await N())
         for _ in range(5): await pg.click('#undo'); await settle()
         await check('undo keep-names renames', await N(), [f'pp-photo-0{i}.png' for i in range(1, 7)])
+
+        # With photos selected, a typed name goes to them only; every photo still gets its number. The box's hint says
+        # which, and it empties after a relabel so the next photos selected don't get the same name by mistake.
+        await fresh(); HINT = lambda: pg.get_attribute('#newname', 'placeholder')
+        await check('hint: replaces all', await HINT(), 'keep name or enter to replace all')
+        await c.nth(1).click(); await c.nth(3).click(modifiers=['Meta'])
+        await check('…selected', await HINT(), 'keep name or enter to replace selected')
+        await pg.fill('#newname','beach'); await pg.click('#rename')
+        await check('typed name for the selected photos only', N, ['[01] pp-photo-01.png','[02] beach.png','[03] pp-photo-03.png','[04] beach.png','[05] pp-photo-05.png','[06] pp-photo-06.png'])
+        await check('…on disk', await names_on_disk(), await N())
+        await check('…box emptied, nothing left to relabel', [await pg.input_value('#newname'), await pg.is_enabled('#rename')], ['', False])
+        await pg.click('#undo'); await settle(); await check('…undone', N, [f'pp-photo-0{i}.png' for i in range(1, 7)])
 
         # …also when another photo is about to step aside onto the leftover's name: no photo is overwritten.
         await fresh(); before = sorted(await sizes())
@@ -304,7 +316,7 @@ async def main():
         # tell "House" from "house", so a change of capitals only also steps aside first (6 renames → 12 moves).
         await fresh(); before = sorted(await sizes())
         await pg.fill('#newname','house'); await pg.click('#rename'); await check('relabel to a typed name', N, [f'[0{i}] house.png' for i in range(1, 7)])
-        await pg.evaluate("""() => { const cs = cards(); selectOnly(cs.at(-1)); moveSelected(cs[0], false);
+        await pg.evaluate("""() => { const cs = cards(); selectOnly(cs.at(-1)); moveSelected(cs[0], false); selectOnly(null);
           const move = FileSystemFileHandle.prototype.move; window.moves = 0; FileSystemFileHandle.prototype.move = function (...a) { moves++; return move.apply(this, a); }; }"""); await settle()
         await pg.click('#rename'); await check('relabel with clashes: each steps aside first', lambda: pg.evaluate('moves'), 12)
         await check('…on disk, no photo lost', [await names_on_disk(), sorted(await sizes())], [[f'[0{i}] house.png' for i in range(1, 7)], before])
