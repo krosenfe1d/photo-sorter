@@ -36,9 +36,9 @@ async () => {
   document.startViewTransition = f => { const t = start(f); transitions++; t.finished.finally(() => transitions--); return t; };
   window.probeLock = () => { const move = FileSystemFileHandle.prototype.move;
     FileSystemFileHandle.prototype.move = function (...a) { FileSystemFileHandle.prototype.move = move;
-      const undos = history.length, selected = selectedCards().length;
+      const steps = undos.length, selected = selectedCards().length;
       document.dispatchEvent(new KeyboardEvent('keydown', {key:'z', metaKey:true, bubbles:true})); document.body.click();
-      window.lockSeen = [[header.inert, grid.inert, busy(), history.length === undos && selectedCards().length === selected], cards().map(c => c.dataset.name)];
+      window.lockSeen = [[header.inert, grid.inert, busy(), undos.length === steps && selectedCards().length === selected], cards().map(c => c.dataset.name)];
       return move.apply(this, a); }; };
 }"""
 # The folder's photos as [name, size] pairs, and the names in its deleted/ subfolder.
@@ -78,12 +78,15 @@ async def main():
             await pg.wait_for_function("cards().length && cards().every(c => c.firstChild.src)")
 
         # Selecting
+        await pg.goto(URL); await check('Name box and Size off before a folder is chosen', await pg.evaluate("[$('name').disabled, $('size').disabled]"), [True, True])
         await fresh(); start = await files()
+        await check('…on once it is', await pg.evaluate("[$('name').disabled, $('size').disabled]"), [False, False])
         await check('refresh on after open', await pg.is_enabled('#refresh'), True)
+        await check('folder button and tab show the folder name', await pg.evaluate("[$('open').textContent, $('open').title, document.title]"), ['pp-photos', 'Choose another folder…', 'Photo Sorter – pp-photos'])
         await check('caption shows file name', await pg.evaluate("getComputedStyle(cards()[0],'::after').content"), '"pp-photo-01.png"')
         await check('caption wraps a long name without spaces (phone names) instead of cutting it off', await pg.evaluate("getComputedStyle(cards()[0],'::after').overflowWrap"), 'anywhere')
-        await check('Name box empty on open', await pg.input_value('#newname'), '')
-        await check('empty box (keep names) enables rename', await pg.is_enabled('#rename'), True)
+        await check('Name box empty on open', await pg.input_value('#name'), '')
+        await check('empty box (keep names) enables rename', await pg.is_enabled('#relabel'), True)
         await check('drag out carries file name', await D(2), 'application/octet-stream:pp-photo-03.png')
         await c.nth(0).click(); await c.nth(2).click(); await check('plain click', await S(), [3])
         await c.nth(4).click(modifiers=['Meta']); await check('cmd-click', await S(), [3,5])
@@ -106,9 +109,9 @@ async def main():
         await check('…its mark gone', await MOVED(), ['06'])
         await c.nth(1).click(); await pg.keyboard.press('Delete'); await check('delete', L, ['01','06','03','04','05'])
         await check('deleted folder', await deleted(), ['pp-photo-02.png'])
-        await pg.click('#rename'); await check('renumber', L, ['01','02','03','04','05'])
+        await pg.click('#relabel'); await check('renumber', L, ['01','02','03','04','05'])
         await check('rename preview lists old → new', (await pg.evaluate('asked')).split('\n')[:4], ['Relabel 5 photo(s)?','','pp-photo-01.png  →  [01] pp-photo-01.png','pp-photo-06.png  →  [02] pp-photo-06.png'])
-        await check('rename off when names match', await pg.is_enabled('#rename'), False)
+        await check('rename off when names match', await pg.is_enabled('#relabel'), False)
         await check('relabel clears the moved marks', await MOVED(), [])
         await check('renumbered files', await sizes(), [134,206,171,190,211])
         await check('drag out after renumber', await D(1), 'application/octet-stream:[02] pp-photo-06.png')
@@ -138,9 +141,9 @@ async def main():
         await check('new change clears redo', lambda: pg.is_enabled('#redo'), False)
         await pg.keyboard.press('Control+z'); await check('undo that change', L, ['01','02','03','04','05','06'])
         await c.nth(1).drag_to(c.nth(2), target_position={'x':10,'y':40}); await settle()
-        await check('drop where it already is: nothing to undo, redo kept', await pg.evaluate("[history.length, future.length]"), [0, 1])
+        await check('drop where it already is: nothing to undo, redo kept', await pg.evaluate("[undos.length, redos.length]"), [0, 1])
         # Option/Alt-click moves the selection before or after a photo (the side clicked); the marker shows where while it's held.
-        MARK = lambda: pg.evaluate("cards().flatMap((c, i) => ['before','after'].filter(k => c.classList.contains(k)).map(k => k + ' ' + (i+1)))")
+        MARK = lambda: pg.evaluate("cards().flatMap((c, i) => ['before','after'].filter(k => c.classList.contains('drop-' + k)).map(k => k + ' ' + (i+1)))")
         await c.nth(0).click(); await c.nth(1).click(modifiers=['Shift']); await pg.keyboard.down('Alt')
         await c.nth(4).hover(position={'x':190,'y':40}); await check('Option/Alt held: marker after the photo under the pointer', await MARK(), ['after 5'])
         await c.nth(1).hover(position={'x':190,'y':40}); await check('…none on a selected photo', await MARK(), [])
@@ -156,22 +159,25 @@ async def main():
         # Name box, viewer, help, refresh
         await fresh()
         blocked = []
-        for ch in '/\\:*?"<>|': await pg.fill('#newname', f'a{ch}b'); blocked.append(not await pg.is_enabled('#rename'))
+        for ch in '/\\:*?"<>|': await pg.fill('#name', f'a{ch}b'); blocked.append(not await pg.is_enabled('#relabel'))
         await check("a name with characters Mac or Windows file names can't have is blocked", blocked, [True]*9)
-        await check('…and the box shows it', await pg.evaluate("$('newname').matches(':invalid')"), True)
-        await check('Name at most 200 characters (file names have a limit)', await pg.evaluate("$('newname').maxLength"), 200)
-        await pg.fill('#newname', 'beach house, 2nd floor'); await check('ordinary name accepted', await pg.evaluate("$('newname').matches(':invalid')"), False)
-        await pg.fill('#newname','x'); await check('typed name enables rename', await pg.is_enabled('#rename'), True)
+        await check('…and the box shows it', await pg.evaluate("$('name').matches(':invalid')"), True)
+        await check('Name at most 200 characters (file names have a limit)', await pg.evaluate("$('name').maxLength"), 200)
+        await pg.fill('#name', 'beach house, 2nd floor'); await check('ordinary name accepted', await pg.evaluate("$('name').matches(':invalid')"), False)
+        await pg.fill('#name','x'); await check('typed name enables rename', await pg.is_enabled('#relabel'), True)
         await c.nth(2).dblclick(); await check('viewer opens', await pg.is_visible('#viewer'), True)
         await pg.keyboard.press('ArrowRight'); await check('viewer flips', await pg.inner_text('#viewer span'), '4 of 6 · pp-photo-04.png')
         await pg.keyboard.press('Escape'); await check('viewer Esc', await pg.is_visible('#viewer'), False)
         await c.nth(0).dblclick(); await pg.mouse.click(5,5); await check('viewer click closes', await pg.is_visible('#viewer'), False)
+        await c.nth(1).click(); await pg.keyboard.press('Space'); await check('Space views the selected photo', await pg.inner_text('#viewer span'), '2 of 6 · pp-photo-02.png')
+        await pg.keyboard.press('Space'); await check('Space closes the viewer', await pg.is_visible('#viewer'), False)
+        await pg.keyboard.press('Enter'); await check('Enter views it too', await pg.is_visible('#viewer'), True); await pg.keyboard.press('Escape')
         await c.nth(0).click(); await pg.click('#help-btn'); await check('help opens', await pg.is_visible('#help'), True)
         await pg.keyboard.press('Escape'); await check('help closes', await pg.is_visible('#help'), False)
         await check('Esc closing help keeps selection', await S(), [1])
         await pg.evaluate("dir.removeEntry('pp-photo-03.png')")
         await pg.click('#refresh'); await check('refresh', L, ['01','02','04','05','06'])
-        await check('name kept on refresh', await pg.input_value('#newname'), 'x')
+        await check('name kept on refresh', await pg.input_value('#name'), 'x')
 
         # Photos Chrome can't display are left out, with a message under the buttons saying how many and which kinds;
         # other files silently. It stays after loading until × or the next ↻. AVIF is shown (70 px wide, made with macOS sips).
@@ -263,35 +269,35 @@ async def main():
           const exif = [0x45,0x78,0x69,0x66,0,0, 0x4d,0x4d,0,0x2a,0,0,0,8, 0,1, 0x01,0x12,0,3,0,0,0,1,0,6,0,0, 0,0,0,0], len = exif.length+2;
           const t = await thumbnail(new Blob([jpg.slice(0,2), new Uint8Array([0xff,0xe1,len>>8,len&255,...exif]), jpg.slice(2)], {type:'image/jpeg'}));
           const b = await createImageBitmap(t), c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d'); x.drawImage(b,0,0);
-          return [b.width, b.height, x.getImageData(100,20,1,1).data[0] < 50, x.getImageData(100,280,1,1).data[0] > 200]; }"""), [200,300,True,True])
+          return [t.type, b.width, b.height, x.getImageData(100,20,1,1).data[0] < 50, x.getImageData(100,280,1,1).data[0] > 200]; }"""), ['image/jpeg',200,300,True,True])
         await check('long confirm list capped', await pg.evaluate("shortList([...Array(20).keys()].map(String)).split('\\n').slice(-2)"), ['14','…and 5 more'])
 
         # Keep names for real: numbers go in front, in screen order; renaming again replaces them instead of stacking them.
         await fresh()
         await c.nth(5).drag_to(c.nth(0), target_position={'x':10,'y':40}); await settle()
-        await pg.click('#rename')
+        await pg.click('#relabel')
         await check('keep names rename', N, ['[01] pp-photo-06.png','[02] pp-photo-01.png','[03] pp-photo-02.png','[04] pp-photo-03.png','[05] pp-photo-04.png','[06] pp-photo-05.png'])
         await check('keep names on disk', await names_on_disk(), sorted(await N()))
         await c.nth(5).drag_to(c.nth(0), target_position={'x':10,'y':40}); await settle()
-        await pg.click('#rename')
+        await pg.click('#relabel')
         await check('renaming again replaces old numbers', N, ['[01] pp-photo-05.png','[02] pp-photo-06.png','[03] pp-photo-01.png','[04] pp-photo-02.png','[05] pp-photo-03.png','[06] pp-photo-04.png'])
-        await check('rename off when names match (keep names)', await pg.is_enabled('#rename'), False)
-        await pg.keyboard.press('Escape'); await pg.fill('#newname','beach house'); await pg.click('#rename')
-        await check('typed name for every photo (none selected)', N, [f'[0{i}] beach house.png' for i in range(1, 7)])
+        await check('rename off when names match (keep names)', await pg.is_enabled('#relabel'), False)
+        await pg.keyboard.press('Escape'); await pg.locator('#name').press_sequentially('beach house'); await pg.press('#name','Enter')   # real key presses, as typed
+        await check('typed name for every photo (none selected; Enter in the Name box relabels)', N, [f'[0{i}] beach house.png' for i in range(1, 7)])
         await check('typed name on disk', await names_on_disk(), await N())
         for _ in range(5): await pg.click('#undo'); await settle()
         await check('undo keep-names renames', await N(), [f'pp-photo-0{i}.png' for i in range(1, 7)])
 
         # With photos selected, a typed name goes to them only; every photo still gets its number. The box's hint says
         # which, and it empties after a relabel so the next photos selected don't get the same name by mistake.
-        await fresh(); HINT = lambda: pg.get_attribute('#newname', 'placeholder')
+        await fresh(); HINT = lambda: pg.get_attribute('#name', 'placeholder')
         await check('hint: replaces all', await HINT(), 'keep name or enter to replace all')
         await c.nth(1).click(); await c.nth(3).click(modifiers=['Meta'])
         await check('…selected', await HINT(), 'keep name or enter to replace selected')
-        await pg.fill('#newname','beach'); await pg.click('#rename')
+        await pg.fill('#name','beach'); await pg.click('#relabel')
         await check('typed name for the selected photos only', N, ['[01] pp-photo-01.png','[02] beach.png','[03] pp-photo-03.png','[04] beach.png','[05] pp-photo-05.png','[06] pp-photo-06.png'])
         await check('…on disk', await names_on_disk(), await N())
-        await check('…box emptied, nothing left to relabel', [await pg.input_value('#newname'), await pg.is_enabled('#rename')], ['', False])
+        await check('…box emptied, nothing left to relabel', [await pg.input_value('#name'), await pg.is_enabled('#relabel')], ['', False])
         await pg.click('#undo'); await settle(); await check('…undone', N, [f'pp-photo-0{i}.png' for i in range(1, 7)])
 
         # …also when another photo is about to step aside onto the leftover's name: no photo is overwritten.
@@ -299,14 +305,14 @@ async def main():
         await pg.evaluate("""async () => { for (const [from, to] of [['01', '.tmp-[01] house.png'], ['02', '[01] house.png'], ['03', '[02] house.png']])
           await (await dir.getFileHandle(`pp-photo-${from}.png`)).move(to); }""")
         await pg.click('#open'); await check('leftover next to clashing names', lambda: pg.evaluate("cards()[0].dataset.name"), '.tmp-[01] house.png')
-        await pg.click('#rename'); await check('…relabel repairs it', lambda: pg.evaluate("[...cards().map(c => c.dataset.name)].sort()"), ['[01] house.png','[02] house.png','[03] house.png','[04] pp-photo-04.png','[05] pp-photo-05.png','[06] pp-photo-06.png'])
+        await pg.click('#relabel'); await check('…relabel repairs it', lambda: pg.evaluate("[...cards().map(c => c.dataset.name)].sort()"), ['[01] house.png','[02] house.png','[03] house.png','[04] pp-photo-04.png','[05] pp-photo-05.png','[06] pp-photo-06.png'])
         await settle(); await check('…on disk, and no photo lost', [await names_on_disk(), sorted(await sizes())], [await N(), before])
 
         # While a relabel runs the page is locked (noted at its first file move): toolbar and photos inert, "Busy" shown,
         # and a ⌘Z or a click on empty space is ignored. The cards still show their old names then (new names roll out
         # as each file gets one). Unlocked after.
-        await fresh(); await c.nth(0).click(); await pg.fill('#newname','busy')
-        await pg.evaluate('probeLock()'); await pg.click('#rename')
+        await fresh(); await c.nth(0).click(); await pg.fill('#name','busy')
+        await pg.evaluate('probeLock()'); await pg.click('#relabel')
         await check('page locked during relabel, keys and clicks ignored', lambda: pg.evaluate('window.lockSeen?.[0]'), [True]*4)
         await check('names not changed up front', await pg.evaluate("lockSeen[1].some(n => n.includes('busy'))"), False)
         await check('unlocked after relabel', await pg.evaluate("[grid.inert, busy()]") + [await pg.is_enabled('#undo'), await pg.is_enabled('#del')], [False, False, True, True])
@@ -315,12 +321,12 @@ async def main():
         # Relabeling onto names other photos still have (a typed name, then a reorder) loses no photo. Mac and Windows don't
         # tell "House" from "house", so a change of capitals only also steps aside first (6 renames → 12 moves).
         await fresh(); before = sorted(await sizes())
-        await pg.fill('#newname','house'); await pg.click('#rename'); await check('relabel to a typed name', N, [f'[0{i}] house.png' for i in range(1, 7)])
+        await pg.fill('#name','house'); await pg.click('#relabel'); await check('relabel to a typed name', N, [f'[0{i}] house.png' for i in range(1, 7)])
         await pg.evaluate("""() => { const cs = cards(); selectOnly(cs.at(-1)); moveSelected(cs[0], false); selectOnly(null);
           const move = FileSystemFileHandle.prototype.move; window.moves = 0; FileSystemFileHandle.prototype.move = function (...a) { moves++; return move.apply(this, a); }; }"""); await settle()
-        await pg.click('#rename'); await check('relabel with clashes: each steps aside first', lambda: pg.evaluate('moves'), 12)
+        await pg.click('#relabel'); await check('relabel with clashes: each steps aside first', lambda: pg.evaluate('moves'), 12)
         await check('…on disk, no photo lost', [await names_on_disk(), sorted(await sizes())], [[f'[0{i}] house.png' for i in range(1, 7)], before])
-        await pg.evaluate('moves = 0'); await pg.fill('#newname','House'); await pg.click('#rename'); await check('capitals only: each steps aside first too', lambda: pg.evaluate('moves'), 12)
+        await pg.evaluate('moves = 0'); await pg.fill('#name','House'); await pg.click('#relabel'); await check('capitals only: each steps aside first too', lambda: pg.evaluate('moves'), 12)
         await check('…on disk, no photo lost', [await names_on_disk(), sorted(await sizes())], [[f'[0{i}] House.png' for i in range(1, 7)], before])
         for _ in range(4): await pg.click('#undo'); await settle()
         await check('undo relabels and move', await N(), [f'pp-photo-0{i}.png' for i in range(1, 7)])
@@ -334,7 +340,7 @@ async def main():
         await c.nth(0).dblclick(); await check("viewer says a photo can't be read, shows no image", await pg.evaluate(VIEWER), ["1 of 6 · pp-photo-01.png (can't be read)", True])
         await pg.keyboard.press('Escape'); await check('…and nothing to drag out', await D(0), '')
         # × clears the message: a later one shows on its own.
-        await check('× clears the message', await pg.evaluate("() => { tell('a'); $('note').querySelector('button').click(); tell('b'); return $('note').querySelector('span').textContent; }"), 'b')
+        await check('× clears the message', await pg.evaluate("() => { addNote('a'); $('note').querySelector('button').click(); addNote('b'); return $('note').querySelector('span').textContent; }"), 'b')
         # An empty folder says so; one with only photos Chrome can't show says just that.
         await pg.evaluate("async () => { const ns = []; for await (const n of dir.keys()) ns.push(n); for (const n of ns) await dir.removeEntry(n, {recursive: true}); }")
         await pg.click('#refresh'); await check('empty folder said', lambda: pg.evaluate(MESSAGE), 'No photos in this folder (JPEG, PNG, WebP, AVIF or GIF).')
@@ -358,22 +364,22 @@ async def main():
         # If a file move fails (the folder was changed outside this page), the change stops there, the error names the photo,
         # and the folder is read again: the screen shows what's on disk, undo starts afresh. Here photo 2 was deleted in Finder.
         await fresh(); await pg.evaluate("() => { window.alerts = []; window.alert = m => alerts.push(m); return dir.removeEntry('pp-photo-02.png'); }")
-        await pg.fill('#newname', 'house'); await pg.click('#rename')
+        await pg.fill('#name', 'house'); await pg.click('#relabel')
         await check('a move fails: the error names the photo, the folder is read again', lambda: pg.evaluate("alerts.length && !grid.inert && [alerts[0].split(':')[0], cards().length]"), ['pp-photo-02.png', 5])
-        await check('…the screen shows the disk, nothing to undo, unlocked', [sorted(await N()), await pg.evaluate('[history.length, grid.inert]')], [await names_on_disk(), [0, False]])
+        await check('…the screen shows the disk, nothing to undo, unlocked', [sorted(await N()), await pg.evaluate('[undos.length, grid.inert]')], [await names_on_disk(), [0, False]])
         # A file that can't be moved at all (open in another app on Windows, say) when it has to step aside: no other photo
         # moves onto its name (a move would replace it), so no photo is lost; relabeling again once it's free finishes.
         await fresh(); before = sorted(await sizes())
-        await pg.fill('#newname','house'); await pg.click('#rename'); await check('relabeled', N, [f'[0{i}] house.png' for i in range(1, 7)])
+        await pg.fill('#name','house'); await pg.click('#relabel'); await check('relabeled', N, [f'[0{i}] house.png' for i in range(1, 7)])
         await pg.evaluate("""() => { window.alerts = []; window.alert = m => alerts.push(m); const move = window.realMove = FileSystemFileHandle.prototype.move;
           FileSystemFileHandle.prototype.move = async function (...a) { if (this.name === '[03] house.png') throw new DOMException('in use', 'NoModificationAllowedError'); return move.apply(this, a); };
           const cs = cards(); selectOnly(cs.at(-1)); moveSelected(cs[0], false); }"""); await settle()
-        await pg.click('#rename'); await check('file in use: the error names it', lambda: pg.evaluate("alerts.length && !grid.inert && alerts[0].split('\\n')[0]"), '[03] house.png: in use')
+        await pg.click('#relabel'); await check('file in use: the error names it', lambda: pg.evaluate("alerts.length && !grid.inert && alerts[0].split('\\n')[0]"), '[03] house.png: in use')
         await check('…no photo lost', [sorted(await N()), await names_on_disk(), sorted(await sizes())], [await names_on_disk(), sorted(await N()), before])
         await check('…the order on screen kept, also for files left at temporary names', N, ['.tmp-[06] house.png','.tmp-[01] house.png','.tmp-[02] house.png','[03] house.png','.tmp-[04] house.png','.tmp-[05] house.png'])
         await pg.evaluate('window.first = grid.firstChild'); await pg.click('#refresh'); await pg.wait_for_function('grid.firstChild !== first')
         await check('…and again on ↻', await N(), ['.tmp-[06] house.png','.tmp-[01] house.png','.tmp-[02] house.png','[03] house.png','.tmp-[04] house.png','.tmp-[05] house.png'])
-        await pg.evaluate('() => { FileSystemFileHandle.prototype.move = realMove; }'); await pg.click('#rename')
+        await pg.evaluate('() => { FileSystemFileHandle.prototype.move = realMove; }'); await pg.click('#relabel')
         await check('…relabeling again finishes', lambda: pg.evaluate("cards().map(c => c.dataset.name).sort()"), [f'[0{i}] house.png' for i in range(1, 7)])
         await check('…on disk, no photo lost', [await names_on_disk(), sorted(await sizes())], [[f'[0{i}] house.png' for i in range(1, 7)], before])
         # A file added in Finder meanwhile (not on screen) under a name an undone delete or a relabel needs is never replaced:
@@ -385,7 +391,7 @@ async def main():
         await check('undoing a delete onto a name taken meanwhile: refused, named', lambda: pg.evaluate("alerts.length && !grid.inert && alerts[0].split('\\n')[0]"),
                     'pp-photo-02.png: a file with this name was added to the folder meanwhile')
         await check('…both files kept', [dict(await files())['pp-photo-02.png'], await deleted()], [5, ['pp-photo-02.png']])
-        before = await files(); await pg.evaluate(ADD, '[02] pp-photo-03.png'); await pg.evaluate('alerts.length = 0'); await pg.click('#rename')
+        before = await files(); await pg.evaluate(ADD, '[02] pp-photo-03.png'); await pg.evaluate('alerts.length = 0'); await pg.click('#relabel')
         await check('a relabel onto a name taken meanwhile: refused before anything moves', lambda: pg.evaluate("alerts.length && !grid.inert && alerts[0].split('\\n')[0]"),
                     '[02] pp-photo-03.png: a file with this name was added to the folder meanwhile; nothing was renamed')
         await check('…no file renamed or replaced', await files(), sorted(before + [['[02] pp-photo-03.png', 5]]))
@@ -398,7 +404,7 @@ async def main():
         await pg.click('#refresh'); await pg.wait_for_function("cards().every(c => !c.firstChild.hasAttribute('src'))")
         await c.nth(0).dblclick(); await check('viewer says a photo is still loading, shows no image', await pg.evaluate("[viewer.querySelector('span').textContent, viewer.querySelector('img').hidden]"), ['1 of 6 · pp-photo-01.png (still loading)', True])
         await pg.keyboard.press('Escape'); await check('…and nothing to drag out yet', await D(0), '')
-        await pg.click('#rename'); await pg.wait_for_timeout(200)   # time enough for a relabel that doesn't wait to happen
+        await pg.click('#relabel'); await pg.wait_for_timeout(200)   # time enough for a relabel that doesn't wait to happen
         await check('relabel waits while photos load (page locked, names unchanged)', await pg.evaluate("[grid.inert, ...cards().map(c => c.dataset.name)]"), [True] + [f'pp-photo-0{i}.png' for i in range(1, 7)])
         await pg.evaluate('letGo()'); await check('then relabels', N, [f'[0{i}] pp-photo-0{i}.png' for i in range(1, 7)])
         await check('every photo reads after relabel during loading', await pg.evaluate("""Promise.all(cards().map(async c =>
@@ -415,7 +421,7 @@ async def main():
           const w = await (await other.getFileHandle('x.png', {create: true})).createWritable(); await w.write('x'); await w.close();
           const list = other.values.bind(other), gate = new Promise(r => window.release = r);
           other.values = async function* () { await gate; yield* list(); }; window.showDirectoryPicker = async () => other; window.old = dir; }""")
-        BUTTONS = "['del', 'rename', 'undo', 'redo'].map(id => [$(id).disabled, getComputedStyle($(id)).opacity])"
+        BUTTONS = "['del', 'relabel', 'undo', 'redo'].map(id => [$(id).disabled, getComputedStyle($(id)).opacity])"
         await check('before: Delete, Relabel, Undo on', await pg.evaluate(BUTTONS), [[False, '1'], [False, '1'], [False, '1'], [True, '0.4']])
         await pg.click('#open'); await pg.wait_for_function('grid.inert')
         await check('while a new folder is listed: buttons not greyed at once', await pg.evaluate(BUTTONS), [[False, '1'], [False, '1'], [False, '1'], [True, '0.4']])
@@ -438,7 +444,7 @@ async def main():
           await w.write(await (await cards()[0].h.getFile()).arrayBuffer()); await w.close(); await dir.removeEntry('pp-photo-04.png'); }""")
         await pg.click('#refresh'); await check('↻ keeps the order on screen, new photos after it', N, ['pp-photo-06.png','pp-photo-01.png','pp-photo-02.png','pp-photo-03.png','pp-photo-05.png','new.png'])
         await check('…and the moved mark', await MOVED(), ['06'])
-        await pg.click('#rename'); await check('…relabeled', lambda: pg.evaluate("cards()[0].dataset.name"), '[01] pp-photo-06.png')
+        await pg.click('#relabel'); await check('…relabeled', lambda: pg.evaluate("cards()[0].dataset.name"), '[01] pp-photo-06.png')
         await check('…then leaving asks nothing', await pg.evaluate(LEAVE), False)
         await pg.evaluate("() => { const cs = cards(); selectOnly(cs[0]); moveSelected(cs.at(-1), true); }"); await settle()
         await pg.click('#open'); await check('choosing a folder (the same one here) starts in name order', lambda: pg.evaluate("cards()[0].dataset.name"), '[01] pp-photo-06.png')
@@ -449,14 +455,14 @@ async def main():
           const dt = new DataTransfer(); dt.items.add(new File(['x'], 'new.jpg', {type: 'image/jpeg'}));
           const target = cards()[4], r = target.getBoundingClientRect(), at = {bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 10, clientY: r.top + 40};
           const over = new DragEvent('dragover', at); target.dispatchEvent(over); target.dispatchEvent(new DragEvent('drop', at));
-          setTimeout(() => done([over.defaultPrevented, dt.dropEffect, target.className, cards().map(c => c.dataset.name.slice(9, 11)), history.length]), 300); })"""
+          setTimeout(() => done([over.defaultPrevented, dt.dropEffect, target.className, cards().map(c => c.dataset.name.slice(9, 11)), undos.length]), 300); })"""
         await fresh(); await c.nth(0).click()
         await check('a file dragged in: refused, selected photos not moved', await pg.evaluate(DRAG_IN), [True, 'none', 'card', ['01','02','03','04','05','06'], 0])
         # Chrome doesn't always say when a drag has ended (seen after a reorder, in real Chrome): no drop marker is left,
         # and a file dragged in afterwards is still refused. Here the end of a reorder is kept from the page.
         await pg.evaluate("() => { addEventListener('dragend', e => e.stopPropagation(), true); }")
         await c.nth(5).drag_to(c.nth(1), target_position={'x':10,'y':40}); await settle()
-        await check('a reorder whose end Chrome never reports: moved, no marker left', [await L(), await pg.locator('.before, .after').count()], [['01','06','02','03','04','05'], 0])
+        await check('a reorder whose end Chrome never reports: moved, no marker left', [await L(), await pg.locator('.drop-before, .drop-after').count()], [['01','06','02','03','04','05'], 0])
         await check('…and a file dragged in afterwards is still refused', await pg.evaluate(DRAG_IN), [True, 'none', 'card', ['01','06','02','03','04','05'], 1])
 
         # Same lock for a delete and its undo.
@@ -470,12 +476,12 @@ async def main():
         # "Busy" only shows if a change takes long enough to notice (⅓ s): hold a delete's file moves, look before and after.
         await pg.evaluate("""() => { const move = FileSystemFileHandle.prototype.move, gate = new Promise(r => window.letGo = r);
           FileSystemFileHandle.prototype.move = async function (...a) { await gate; FileSystemFileHandle.prototype.move = move; return move.apply(this, a); }; }""")
-        BUSY = "[getComputedStyle($('open'),'::after').visibility, ...['refresh', 'newname', 'open'].map(id => getComputedStyle($(id)).opacity)]"
+        BUSY = "[getComputedStyle($('open'),'::after').visibility, ...['refresh', 'name', 'open'].map(id => getComputedStyle($(id)).opacity)]"
         await c.nth(0).click(); await pg.keyboard.press('Delete'); await pg.wait_for_function('grid.inert'); early = await pg.evaluate(BUSY)
         await pg.wait_for_timeout(500); await check('Busy and a greyed toolbar (not Choose folder) only once a change takes a while', [early, await pg.evaluate(BUSY)], [['hidden', '1', '1', '1'], ['visible', '0.4', '0.4', '1']])
         await pg.evaluate("letGo()"); await check('held delete finishes', N, [f'pp-photo-0{i}.png' for i in range(2, 7)])
 
-        await check('no leftover drop markers', await pg.locator('.before, .after').count(), 0)
+        await check('no leftover drop markers', await pg.locator('.drop-before, .drop-after').count(), 0)
         await check('no page errors', errs, [])
         print(f'{sum(ok)}/{len(ok)} passed'); await b.close()
     return all(ok)

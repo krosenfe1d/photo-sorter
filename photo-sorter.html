@@ -1,14 +1,18 @@
 <!DOCTYPE html>
+<!-- Photo Sorter 0.1 | reorder, number and delete the photos in a folder | github.com/krosenfe1d/photo-sorter -->
 <html>
 <head>
 <meta charset="utf-8">
 <title>Photo Sorter</title>
 <style>
-  /* Light or dark, as set on the Mac or PC: each colour is light-dark(light, dark); color-scheme also switches Chrome's own
-     parts (slider, scrollbars, text). Page: the background; panel: buttons, photo cards, help; line: borders and dividers. */
+  /* ── Colours ── Light or dark, as set on the Mac or PC: each colour is light-dark(light, dark); color-scheme also
+     switches Chrome's own parts (slider, scrollbars, text). Page: the background; panel: buttons, photo cards, help;
+     line: borders and dividers. */
   :root { color-scheme: light dark; --page: light-dark(#f6f5f2, #1c1c1e); --panel: light-dark(#fff, #2c2c2e);
           --line: light-dark(#ddd, #3a3a3c); --red: light-dark(#c0392b, #e5675a); }
   body { margin: 0; font: 14px system-ui, sans-serif; background: var(--page); }
+
+  /* ── Toolbar ── */
   header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
            padding: 10px 16px; background: var(--page); border-bottom: 1px solid var(--line);
            view-transition-name: header; }   /* keeps sliding photos under the toolbar */
@@ -16,55 +20,78 @@
   /* Divider line before each group: undo/delete, relabel, size */
   #undo, label { position: relative; margin-left: 13px;
     &::before { content: ''; position: absolute; left: -11px; top: 4px; width: 1px; height: 22px; background: var(--line); } }
-  button, #newname { height: 30px; box-sizing: border-box; font: inherit; border: 1px solid light-dark(#ccc, #48484a); border-radius: 6px; background: var(--panel); }
+  button, #name { height: 30px; box-sizing: border-box; font: inherit; border: 1px solid light-dark(#ccc, #48484a);
+                  border-radius: 6px; background: var(--panel); }
   button { padding: 0 12px; white-space: nowrap; cursor: pointer;
     &:hover:not(:disabled) { filter: brightness(.95); }
-    @media (prefers-color-scheme: dark) { &:hover:not(:disabled) { filter: brightness(1.3); } }   /* darker shows too little on dark */
-    &:disabled { opacity: .4; cursor: default; } }
+    @media (prefers-color-scheme: dark) { &:hover:not(:disabled) { filter: brightness(1.3); } } }   /* darker shows too little on dark */
+  :is(button, input):disabled { opacity: .4; cursor: default; }
   .icon { width: 30px; padding: 0; font-size: 16px; }
-  #rename { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+  #open { position: relative; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }   /* the folder's name once chosen */
   #del:not(:disabled) { color: var(--red); }
-  #newname { field-sizing: content; min-width: 270px; max-width: 400px; padding: 0 8px;   /* grows with a long name */
+  #name { field-sizing: content; min-width: 270px; max-width: 400px; padding: 0 8px;   /* grows with a long name */
     &:invalid { border-color: var(--red); outline-color: var(--red); } }   /* a character a file name can't have (pattern) */
+  #relabel { background: #2f6fde; border-color: #2f6fde; color: #fff; }
   #help-btn { margin-left: auto; font-weight: 600; font-size: 14px; }
-  /* While the page is locked (photos inert: a folder being listed or files changed, see locked) or photos load (a card
-     not read yet has no data-full), "Busy" blinks over Choose folder…: after ⅓ s, so quick changes don't flash it,
-     and the button keeps its width. */
-  #open { position: relative; }
-  body:has(#grid[inert], .card:not([data-full])) #open::after { content: 'Busy'; position: absolute; inset: 0; display: grid;
-    place-items: center; background: var(--panel); border-radius: inherit; animation: show 0s .3s backwards, blink .6s .3s infinite alternate; }
+  /* While the page is locked (photos inert: a folder being listed or files changed, see whileLocked) or photos load (a
+     card not read yet has no data-full), "Busy" blinks over Choose folder…, which keeps its width. While locked, the
+     rest of the toolbar also looks it, like disabled buttons. Both after ⅓ s, so quick changes don't flash them. */
+  body:has(#grid[inert], .card:not([data-full])) #open::after {
+    content: 'Busy'; position: absolute; inset: 0; display: grid; place-items: center; background: var(--panel);
+    border-radius: inherit; animation: show 0s .3s backwards, blink .6s .3s infinite alternate; }
+  header[inert] :is(button:not(#open), input):not(:disabled) { opacity: .4; cursor: default; animation: undim 0s .3s backwards; }
   @keyframes show { from { visibility: hidden; } }
   @keyframes blink { to { color: light-dark(#bbb, #777); } }
-  /* While the page is locked (see locked) the toolbar looks it, like disabled buttons, after the same ⅓ s as "Busy";
-     Choose folder… stays as it is, "Busy" shows on it. */
-  header[inert] :is(button:not(#open, :disabled), input) { opacity: .4; cursor: default; animation: undim 0s .3s backwards; }
   @keyframes undim { from { opacity: 1; } }
-  /* Help hangs below the ? button that opens it, wherever the toolbar has wrapped it to */
-  #help { position-area: bottom span-left; margin: 6px 0 0; width: 500px; padding: 4px 18px;
-          background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); line-height: 1.5; color: light-dark(#444, #bbb);
-    b { color: CanvasText; }   /* headings in full black or white, the rest grey */
-    ul { padding-left: 18px; } }
-  /* A message on its own line under the buttons (photos left out), until closed with × or the folder is read again */
-  #note { flex-basis: 100%; display: flex; gap: 8px; padding: 4px 4px 4px 12px; background: light-dark(#fff6dc, #3a3222); border: 1px solid light-dark(#eedca8, #5c4b2a);
-          border-radius: 6px; color: light-dark(#555, #ddd); white-space: pre-line;
+
+  /* ── Message line ── on its own line under the buttons (photos left out), until closed with × or the folder is read again */
+  #note { flex-basis: 100%; display: flex; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 6px; white-space: pre-line;
+          background: light-dark(#fff6dc, #3a3222); border: 1px solid light-dark(#eedca8, #5c4b2a); color: light-dark(#555, #ddd);
     &[hidden] { display: none; }
     span { flex: 1; align-self: center; } }
-  /* Photo numbers (1, 2…) follow the cards' order on screen automatically (counter n) */
-  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size, 200px), 1fr)); gap: 12px; padding: 16px; counter-reset: n; }
-  .card { position: relative; background: var(--panel); border-radius: 8px; overflow: hidden; cursor: grab; outline-offset: 2px; counter-increment: n;
-    img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; pointer-events: none; background: light-dark(#cfccc5, #3a3a3c); }   /* grey until the photo arrives */
-    &::after { content: attr(data-name); display: block; padding: 4px 8px; color: light-dark(#666, #aaa); overflow-wrap: anywhere; }   /* caption: the file name, all of it */
-    &::before { content: counter(n); position: absolute; top: 6px; left: 11px; color: #fff; text-shadow: 0 0 3px #000c; font-size: 11px; }
+
+  /* ── Help and first screen ── */
+  /* Help hangs below the ? button that opens it, wherever the toolbar has wrapped it to */
+  #help { position-area: bottom span-left; margin: 6px 0 0; width: 500px; padding: 4px 18px; background: var(--panel);
+          border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); line-height: 1.5;
+          color: light-dark(#444, #bbb); }
+  /* The first screen: name, version and Chrome's two questions, until a folder is chosen (↻ is enabled from then on) */
+  #start { width: fit-content; max-width: 520px; margin: 18vh auto 0; padding: 0 16px; font-size: 15px; line-height: 1.5;
+           color: light-dark(#555, #aaa);
+    h1 { font-size: 20px; font-weight: 600; color: CanvasText; text-align: center; margin-bottom: 4px; }
+    h1 + p { text-align: center; margin: 0 0 24px; } }   /* "Choose a folder to start", right under the title */
+  body:has(#refresh:enabled) #start { display: none; }
+  :is(#help, #start) {
+    b { color: CanvasText; }   /* headings in full black or white, the rest grey */
+    ul { padding-left: 18px; } }
+
+  /* ── Photos ── Numbers (1, 2…) follow the cards' order on screen automatically (counter n) */
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size, 200px), 1fr)); gap: 12px; padding: 16px;
+          counter-reset: n; }
+  .card { position: relative; background: var(--panel); border-radius: 8px; overflow: hidden; cursor: grab; outline-offset: 2px;
+          counter-increment: n;
+    img { width: 100%; aspect-ratio: 3/2; object-fit: cover; display: block; pointer-events: none;
+          background: light-dark(#cfccc5, #3a3a3c); }   /* grey until the photo arrives */
+    &::before { content: counter(n); position: absolute; top: 6px; left: 11px; color: #fff; text-shadow: 0 0 3px #000c;
+                font-size: 11px; }
+    &::after { content: attr(data-name); display: block; padding: 4px 8px; color: light-dark(#666, #aaa);
+               overflow-wrap: anywhere; }   /* caption: the file name, all of it */
     &.selected { outline: 3px solid #f0a020; }
     &.moved::after { background: light-dark(#d7e4fb, #1f3a66); color: light-dark(#1d4fa8, #cfe0ff); } }   /* moved since the last relabel */
   /* Drop marker: a pulsing bar in the gap before or after the photo under the pointer */
-  .before, .after { animation: pulse .5s infinite alternate; --x: -9px; }
-  .after { --x: 9px; }
+  .drop-before, .drop-after { animation: pulse .5s infinite alternate; --x: -9px; }
+  .drop-after { --x: 9px; }
   @keyframes pulse { from { box-shadow: var(--x) 0 0 #0b4fd6; } to { box-shadow: var(--x) 0 0 #5d93f2; } }
+
+  /* ── Viewer ── */
   #viewer { border: 0; background: none; color: #ddd;
     &[open] { display: flex; flex-direction: column; align-items: center; gap: 10px; }
     &::backdrop { background: rgba(0,0,0,.9); }
     img { max-width: 92vw; max-height: 85vh; } }
+
+  /* ── Other browsers ── Without the folder picker (see the script's first line) only the message shows */
+  #unsupported { display: none; margin: 30vh auto 0; max-width: 480px; padding: 0 16px; text-align: center; font-size: 16px; }
+  body.unsupported { > * { display: none; } > #unsupported { display: block; } }
 </style>
 </head>
 <body>
@@ -74,13 +101,15 @@
   <button id="undo" class="icon" disabled title="Undo (⌘Z / Ctrl+Z)">↶</button>
   <button id="redo" class="icon" disabled title="Redo (⇧⌘Z / Ctrl+Y)">↷</button>
   <button id="del" disabled>Delete selected</button>
-  <label>Name <input id="newname" placeholder="keep name or enter to replace all" maxlength="200"
-    pattern='[^\/\\:*?"<>\|]*' title='Can’t contain / \ : * ? " < > | (not allowed in file names on Mac or Windows)'> <button id="rename" disabled>Relabel…</button></label>
-  <label>Size <input id="size" type="range" min="100" max="500" value="200"></label>
+  <label>Name <input id="name" disabled placeholder="keep name or enter to replace all" maxlength="200" pattern='[^\/\\:*?"<>\|]*'
+    title='Can’t contain / \ : * ? " < > | (not allowed in file names on Mac or Windows)'> <button id="relabel" disabled>Relabel…</button></label>
+  <label>Size <input id="size" disabled type="range" min="100" max="500" value="200"></label>
   <button class="icon" id="help-btn" popovertarget="help" title="Help">?</button>
   <div id="help" popover>
-    <p><b>What it’s for</b><br>Drag photos into the order you want, then click <i>Relabel…</i>: a number goes
-       in front of each name ([01] kitchen, [02] deck…), so they keep that order everywhere: in Finder or File Explorer, on upload pages for listings and print services, and in email.</p>
+    <p><b>What it’s for</b><br>Manipulate a large folder of photos/images in place: change their order, set the new order by adding a number prefix
+       to their file names, optionally give them a meaningful file name, and delete the unwanted.</p>
+    <p>Numbered names keep the order everywhere: in Finder or File Explorer, on upload pages and in email. And meaningful file names are
+       searchable in cloud photo platforms like Google Photos.</p>
     <p><b>Private:</b> it runs entirely on your computer, in your browser. Nothing is uploaded or sent anywhere, and it works offline.</p>
     <p><b>Safe:</b> nothing in the folder changes until you relabel or delete. Deleted photos go to a “deleted” subfolder,
        and ↶ undoes your changes. Photo quality and info (date taken, camera, location)
@@ -89,8 +118,9 @@
     <ul><li>Click a photo to select it</li><li>⌘/Ctrl-click to add or remove a photo</li>
         <li>Shift-click to select a range</li><li>Esc clears the selection</li></ul>
     <p><b>Arranging</b></p>
-    <ul><li>Drag the selection or scroll around and then hold the Option/Alt key, either way a blue bar will pulse where the selection will be dropped, click the mouse and it’s done</li>
-        <li>Double-click to view large (← → flip, Esc/click outside closes)</li>
+    <ul><li>Drag the selection or scroll around and then hold the Option/Alt key, either way a blue bar will pulse where
+            the selection will be dropped, click the mouse and it’s done</li>
+        <li>Double-click or Space to view large (← → flip, Esc/click outside closes)</li>
         <li>Drag a photo out to Finder or File Explorer, an email or an upload page: it arrives under its own name</li>
         <li>Delete key or <i>Delete selected</i> moves photos to “deleted”</li>
         <li>↶ or ⌘Z / Ctrl+Z undoes the last change, ↷ or ⇧⌘Z / Ctrl+Y redoes it</li></ul>
@@ -104,75 +134,62 @@
   <div id="note" hidden><span></span><button class="icon" title="Close">×</button></div>
 </header>
 <div id="grid"></div>
+<div id="start">
+  <h1>Photo Sorter 0.1</h1>
+  <p>Choose a folder to start</p>
+  Chrome will ask your permission one-time...
+  <ul><li>To <b>view</b> the folder in order to read the photos/images.</li>
+    <li>To <b>save</b> when you first try to relabel or delete photos/images.<br>(the app will still then ask if OK to proceed)</li></ul>
+  Chrome will remember the permissions on the folder.
+</div>
 <dialog id="viewer" closedby="any"><img><span></span></dialog>
+<p id="unsupported">File access methods are not available.
+  <br>Please load me in a Chromium-based browser.
+  <br>(Brave: turn on the File System Access flag)</p>
 
 <script>
-const $ = id => document.getElementById(id);
-const grid = $('grid'), viewer = $('viewer'), header = document.querySelector('header');
-let dir, anchor, viewing, loading;   // anchor: where Shift-click ranges start; loading: the photos still being read
-let made = [];   // every card made by the latest load, on screen or deleted (undo can bring those back)
-// A drag of this page's photos (marked when it starts), not a file from outside. Read from the drag itself: Chrome
-// doesn't always say when a drag has ended, so a flag set at the start could stay on.
-const ours = e => e.dataTransfer.types.includes('application/x-photo-sorter');
-const history = [], future = [];   // undo and redo steps, newest last (see step)
+if (!window.showDirectoryPicker) document.body.className = 'unsupported';   // Safari, Firefox, phones: nothing here would work
+
+// ── State ──
 
 // The cards on screen are the only record of the photos: their order is the photo order, a card with the "selected"
 // class is selected, and one with "moved" was moved since the last relabel (its caption shows it). Each card carries its
 // file handle (h), its file name in data-name (shown as the caption), its thumbnail's URL in the img's src and the full
 // photo's URL in data-full.
+const $ = id => document.getElementById(id);
+const grid = $('grid'), viewer = $('viewer'), header = document.querySelector('header');
 const cards = () => [...grid.children];
 const selectedCards = () => [...grid.querySelectorAll('.selected')];
 const movedCards = () => [...grid.querySelectorAll('.moved')];
-const selectOnly = card => cards().forEach(c => c.classList.toggle('selected', c === card));
+let dir;         // the folder chosen
+let made = [];   // every card made by the latest load, on screen or deleted (undo can bring those back)
+let loading;     // the photos still being read
+const undos = [], redos = [];   // undo and redo steps, newest last (see step)
 
-// New name for the photo at position i: its number in brackets in front ("[01] ", "[001] " from 100 photos on), then
-// `typed` or, if that's empty, the photo's own name minus the number an earlier relabel put in front
-// ("[03] deck" → "deck"). Real names don't start with "[digits] ", so any earlier number is recognised, whatever its width.
-// ".tmp-" in front (from a relabel that failed partway, see renameAll) goes too, so relabeling again repairs the name.
-function targetName(card, i, typed) {
-  const number = String(i + 1).padStart(Math.max(2, String(grid.children.length).length), '0');
-  return card.dataset.name.replace(/^(?:\.tmp-)*(?:\[\d+\] )?(.*)(\.\w+)$/, (_, name, ext) => `[${number}] ${typed || name}${ext}`);
-}
-// [card, new name] for every photo, in screen order. Every photo gets its number; the name typed in the box goes to the
-// selected photos, or to all of them when none is selected.
-function targetNames() {
-  const typed = $('newname').value.trim(), some = grid.querySelector('.selected');
-  return cards().map((c, i) => [c, targetName(c, i, !some || c.classList.contains('selected') ? typed : '')]);
-}
-// The first 15 lines of a list for a confirm box (Chrome cuts very long ones off).
-const shortList = lines => lines.slice(0, 15).join('\n') + (lines.length > 15 ? `\n…and ${lines.length - 15} more` : '');
-// Run fn on each item, n at a time, starting in list order: file work waits on the browser, so several can be under way.
-// If one fails, the others still run, then it throws: nothing may still be moving when the folder is read again (see locked).
-const inParallel = async (items, n, fn) => { const queue = [...items];
-  const failed = (await Promise.allSettled(Array.from({ length: n }, async () => { while (queue.length) await fn(queue.shift()); }))).find(r => r.reason);
-  if (failed) throw failed.reason; };
-// Add a line to the message under the buttons; it stays until closed with × or the folder is read again.
-const tell = text => { const s = $('note').querySelector('span'); s.textContent += (s.textContent && '\n') + text; $('note').hidden = false; };
-const closeNote = () => { $('note').hidden = true; $('note').querySelector('span').textContent = ''; };   // × or a new reading
-// Ask Chrome for permission to change files, then ask the user to confirm.
-const confirmEdit = async msg => (await dir.requestPermission({ mode: 'readwrite' })) === 'granted' && confirm(msg);
 const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });   // as Finder and File Explorer sort
-// The order on screen isn't saved (the files sort differently): closing or reloading the page, or opening a folder, asks first.
-const unsaved = () => cards().some((c, i, all) => i && byName(all[i - 1].dataset.name, c.dataset.name) > 0);
-window.onbeforeunload = e => { if (unsaved()) e.preventDefault(); };
-const exists = (folder, name) => folder.getFileHandle(name).then(() => true, () => false);
-window.onunhandledrejection = e => e.reason?.name !== 'AbortError' && alert(e.reason?.message || e.reason);
+// Run fn on each item, n at a time, starting in list order: file work waits on the browser, so several can be under way.
+// If one fails, the others still run, then it throws: nothing may still be moving when the folder is read again (see
+// whileLocked).
+async function inParallel(items, n, fn) {
+  const queue = [...items];
+  const workers = Array.from({ length: n }, async () => { while (queue.length) await fn(queue.shift()); });
+  const failed = (await Promise.allSettled(workers)).find(r => r.reason);
+  if (failed) throw failed.reason;
+}
+
+// ── Reading a folder ──
 
 $('open').onclick = async () => {
   const picked = await showDirectoryPicker();   // asked after the picker: Chrome opens it only straight after a click
   if (unsaved() && !confirm('The order on screen isn’t saved yet (Relabel… saves it). Open the folder anyway?')) return;
-  dir = picked; $('newname').value = ''; load();
+  dir = picked;
+  $('name').value = '';
+  load();
+  // The button and the tab show the folder's name (Chrome gives a page only the name, never the path).
+  Object.assign($('open'), { textContent: dir.name, title: 'Choose another folder…' });
+  document.title = `Photo Sorter – ${dir.name}`;
 };
 $('refresh').onclick = () => load(true);
-const replay = async (from, to) => from.length && to.push(await from.pop()());
-$('undo').onclick = () => replay(history, future);
-$('redo').onclick = () => replay(future, history);
-$('newname').oninput = update;
-$('size').oninput = e => grid.style.setProperty('--size', e.target.value + 'px');
-$('note').querySelector('button').onclick = closeNote;
-// A photo that won't show in the viewer was changed (rotated in Preview, say) or deleted outside this page since it was
-// read: read it again, so the viewer, drag-out and thumbnail show the new version, or it can't be read (see update).
-viewer.querySelector('img').onerror = async e => { const c = viewing; if (e.target.src === c.dataset.full) showPhoto(c, await readPhoto(c)); };
 
 // Read the photos in the folder and make one card for each: sorted by name, or when the same folder is read again (↻,
 // or after a failed move), in the order on screen, with new photos after them by name.
@@ -185,250 +202,191 @@ async function load(again) {
     for await (const h of dir.values()) {
       if (h.kind !== 'file' || h.name.startsWith('._')) continue;   // macOS "._" copies (on USB or SD drives), not photos
       if (/\.(jpe?g|png|webp|avif|gif)$/i.test(h.name)) handles.push(h);
-      else if (/\.(heic|heif|tiff?|dng|cr[23]|nef|arw|raf|orf|rw2)$/i.test(h.name)) skipped.push(h.name.split('.').pop().toUpperCase());
+      else if (/\.(heic|heif|tiff?|dng|cr[23]|nef|arw|raf|orf|rw2)$/i.test(h.name)) {
+        skipped.push(h.name.split('.').pop().toUpperCase());
+      }
     }
-  } finally { header.inert = grid.inert = false; }
+  } finally {
+    header.inert = grid.inert = false;
+  }
   // A file left at a temporary name by a relabel that failed partway is still the photo it was.
   const real = name => name.replace(/^(\.tmp-)*/, '');
-  const place = new Map(again ? cards().map((c, i) => [real(c.dataset.name), i]) : []), at = h => place.get(real(h.name)) ?? Infinity;
-  const moved = new Set(again ? cards().filter(c => c.classList.contains('moved')).map(c => real(c.dataset.name)) : []);
+  const place = new Map(again ? cards().map((card, i) => [real(card.dataset.name), i]) : []);
+  const at = h => place.get(real(h.name)) ?? Infinity;
+  const moved = new Set(again ? movedCards().map(card => real(card.dataset.name)) : []);
   handles.sort((a, b) => at(a) - at(b) || byName(a.name, b.name));
-  made.forEach(c => { URL.revokeObjectURL(c.firstChild.src); URL.revokeObjectURL(c.dataset.full); });   // undo can't bring them back now
+  made.forEach(card => {   // undo can't bring them back now
+    URL.revokeObjectURL(card.firstChild.src);
+    URL.revokeObjectURL(card.dataset.full);
+  });
   const mine = made = handles.map(makeCard);   // a newer load (↻ or another folder) replaces them: this one stops then
-  made.forEach(c => c.classList.toggle('moved', moved.has(real(c.dataset.name))));
+  made.forEach(card => card.classList.toggle('moved', moved.has(real(card.dataset.name))));
   grid.replaceChildren(...made);
-  history.length = future.length = 0;   // the folder may have changed, so earlier undo/redo steps no longer apply
+  undos.length = redos.length = 0;   // the folder may have changed, so earlier undo/redo steps no longer apply
   update();
   // Photos Chrome can't display (iPhone HEIC, TIFF, camera RAW) are left out: say so under the buttons.
   closeNote();
-  if (skipped.length) tell(`${skipped.length} photo(s) not shown (${[...new Set(skipped)].sort().join(', ')}): Chrome can't display that format.
+  if (skipped.length) addNote(`${skipped.length} photo(s) not shown (${[...new Set(skipped)].sort().join(', ')}): Chrome can't display that format.
 To use them here, save them as JPEG: on a Mac, select them in Finder, then Quick Actions › Convert Image; on Windows, open them in Photos and use Save as.
 On an iPhone, Settings › Camera › Formats › Most Compatible takes new photos as JPEG.`);
-  else if (!handles.length) tell('No photos in this folder (JPEG, PNG, WebP, AVIF or GIF).');
+  else if (!handles.length) addNote('No photos in this folder (JPEG, PNG, WebP, AVIF or GIF).');
   // Then the photos, top to bottom: a thumbnail for the card, and the full photo for the viewer and drag-out.
   // A file that can't be read, or isn't a photo after all (a broken download, say), gets a grey card.
   const unread = [];   // why photos couldn't be read
-  loading = inParallel(made, 6, async c => {   // decoding and encoding run off the page's thread
+  loading = inParallel(made, 6, async card => {   // decoding and encoding run off the page's thread
     if (made !== mine) return;
-    const photo = await readPhoto(c);
+    const photo = await readPhoto(card);
     if (made !== mine) return;
-    if (photo.error) unread.push(`${c.dataset.name}: ${photo.error.message}`);   // stays, grey; done, so "Busy" ends
-    showPhoto(c, photo);
-  }).then(() => { if (unread.length && made === mine) tell(`${unread.length} photo(s) couldn't be read. ${unread[0]}`); });
+    if (photo.error) unread.push(`${card.dataset.name}: ${photo.error.message}`);   // stays, grey; done, so "Busy" ends
+    showPhoto(card, photo);
+  }).then(() => {
+    if (unread.length && made === mine) addNote(`${unread.length} photo(s) couldn't be read. ${unread[0]}`);
+  });
 }
 
 // A card's photo from disk: the file and a thumbnail of it, or the error if it can't be read or isn't a photo after all.
-async function readPhoto(c) {
-  const file = await c.h.getFile().catch(error => ({ error }));
+async function readPhoto(card) {
+  const file = await card.h.getFile().catch(error => ({ error }));
   return file.error ? file : thumbnail(file).then(thumb => ({ file, thumb }), error => ({ error }));
 }
 // Put it on the card; one that couldn't be read is grey, "can't be read" in the viewer, and has nothing to drag out.
-function showPhoto(c, { file, thumb }) {
-  URL.revokeObjectURL(c.firstChild.src);
-  URL.revokeObjectURL(c.dataset.full);
-  if (thumb) c.firstChild.src = URL.createObjectURL(thumb); else c.firstChild.removeAttribute('src');
-  c.dataset.full = thumb ? URL.createObjectURL(file) : '';
+function showPhoto(card, { file, thumb }) {
+  URL.revokeObjectURL(card.firstChild.src);
+  URL.revokeObjectURL(card.dataset.full);
+  if (thumb) card.firstChild.src = URL.createObjectURL(thumb);
+  else card.firstChild.removeAttribute('src');
+  card.dataset.full = thumb ? URL.createObjectURL(file) : '';
 }
 
 // A small copy of the photo, kept in memory, just big enough to fill the largest card (Size at its maximum, 3:2)
-// on this screen: drawing full-size photos in every card made scrolling slow. WebP keeps transparency.
-// Asking the decoder for about twice that lets it skip detail in a JPEG (in eighths) instead of decoding every pixel.
+// on this screen: drawing full-size photos in every card made scrolling slow. A JPEG's thumbnail is a JPEG (encodes
+// ~10× faster than WebP), any other photo's is WebP, which keeps transparency.
+// The decoder skips detail in a JPEG (in eighths), matching the photo's longer side to what's asked; asking for twice
+// the box keeps a portrait photo's width, which must fill the card, at least the box.
 async function thumbnail(file) {
   const box = $('size').max * devicePixelRatio;
   const decoder = new ImageDecoder({ data: file.stream(), type: file.type, desiredWidth: 2 * box, desiredHeight: 2 * box });
-  const { image: photo } = await decoder.decode();
+  const { image: frame } = await decoder.decode();
   decoder.close();
-  const scale = Math.min(1, Math.max(box / photo.displayWidth, box / 1.5 / photo.displayHeight));
-  const canvas = new OffscreenCanvas(Math.round(photo.displayWidth * scale), Math.round(photo.displayHeight * scale)), ctx = canvas.getContext('2d');
+  const scale = Math.min(1, Math.max(box / frame.displayWidth, box / 1.5 / frame.displayHeight));
+  const canvas = new OffscreenCanvas(Math.round(frame.displayWidth * scale), Math.round(frame.displayHeight * scale));
+  const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
-  photo.close();
-  return canvas.convertToBlob({ type: 'image/webp', quality: 0.85 });
+  ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+  frame.close();
+  return canvas.convertToBlob({ type: file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp', quality: 0.85 });
 }
 
 function makeCard(h) {
   const card = Object.assign(document.createElement('div'), { className: 'card', draggable: true, h, innerHTML: '<img>' });
   card.dataset.name = h.name;   // the caption and the number on the photo come from CSS
   const after = e => e.offsetX > card.offsetWidth / 2;
-  const mark = (on, e) => { card.classList.toggle('after', on && after(e)); card.classList.toggle('before', on && !after(e)); };   // drop marker
-  // Option/Alt-click moves the selection here instead (no dragging across a big folder); the marker shows where while Option/Alt is held.
+  const mark = (on, e) => {   // drop marker
+    card.classList.toggle('drop-after', on && after(e));
+    card.classList.toggle('drop-before', on && !after(e));
+  };
+  // Option/Alt-click moves the selection here instead (no dragging across a big folder); the marker shows where while
+  // Option/Alt is held.
   card.onclick = e => e.altKey ? moveSelected(card, after(e)) : select(card, e);
   card.onpointermove = e => mark(e.altKey && !!grid.querySelector('.selected') && !card.classList.contains('selected'), e);
   card.ondblclick = () => view(card);
   card.ondragstart = e => {
     e.dataTransfer.setData('application/x-photo-sorter', '');
     if (!card.classList.contains('selected')) selectOnly(card);
-    // Dropped in another app (Finder/Explorer, mail…), Chrome saves the photo under its real name instead of the blob: URL's random ID.
-    // Only once the photo has been read.
-    if (card.dataset.full) e.dataTransfer.setData('DownloadURL', `application/octet-stream:${card.dataset.name}:${card.dataset.full}`);
+    // Dropped in another app (Finder/Explorer, mail…), Chrome saves the photo under its real name instead of the blob:
+    // URL's random ID. Only once the photo has been read.
+    const { name, full } = card.dataset;
+    if (full) e.dataTransfer.setData('DownloadURL', `application/octet-stream:${name}:${full}`);
   };
   // Only this page's photos can be dropped here, to move them (see document.ondragover for other drags).
-  card.ondragover = e => { if (!ours(e)) return; e.preventDefault(); mark(true, e); };
+  card.ondragover = e => {
+    if (!ours(e)) return;
+    e.preventDefault();
+    mark(true, e);
+  };
   card.ondragleave = card.onpointerleave = () => mark(false);
   card.ondrop = e => ours(e) && moveSelected(card, after(e));
   return card;
 }
 
+// ── Keeping the page in step ──
+
+// The order on screen isn't saved (the files sort differently): closing or reloading the page, or opening a folder, asks first.
+const unsaved = () => cards().some((card, i, all) => i && byName(all[i - 1].dataset.name, card.dataset.name) > 0);
+window.onbeforeunload = e => { if (unsaved()) e.preventDefault(); };
+
 // Make the buttons and an open viewer match the photos; runs by itself whenever the grid changes (selection, order,
 // names, photos arriving, a folder read again), so only changes outside the grid call it directly.
 function update() {
-  $('refresh').disabled = !dir;
-  $('del').disabled = !selectedCards().length;
-  $('undo').disabled = !history.length;
-  $('redo').disabled = !future.length;
+  const someSelected = !!grid.querySelector('.selected');
+  $('refresh').disabled = $('name').disabled = $('size').disabled = !dir;   // nothing to do before a folder is chosen
+  $('del').disabled = !someSelected;
+  $('undo').disabled = !undos.length;
+  $('redo').disabled = !redos.length;
   // Off for a name with characters a file name can't have (the box's pattern), or when every name is already right.
-  $('rename').disabled = !$('newname').validity.valid || targetNames().every(([c, name]) => c.dataset.name === name);
-  $('newname').placeholder = `keep name or enter to replace ${grid.querySelector('.selected') ? 'selected' : 'all'}`;
+  $('relabel').disabled = !$('name').validity.valid || targetNames().every(([card, name]) => card.dataset.name === name);
+  $('name').placeholder = `keep name or enter to replace ${someSelected ? 'selected' : 'all'}`;
   // The viewer shows its photo again (it may have loaded, moved or been renamed), or closes if it has gone.
   if (viewer.open) viewing.isConnected ? view(viewing) : viewer.close();
   // Once the names sort in screen order (relabeled, or moved back), nothing is left unsaved: no photo shows as moved.
-  if (grid.querySelector('.moved') && !unsaved()) movedCards().forEach(c => c.classList.remove('moved'));
+  if (grid.querySelector('.moved') && !unsaved()) movedCards().forEach(card => card.classList.remove('moved'));
 }
 new MutationObserver(update).observe(grid, { subtree: true, childList: true, attributeFilter: ['class', 'data-name', 'data-full'] });
 
+// ── Selecting ──
+
+let anchor;   // where Shift-click ranges start
+const selectOnly = only => cards().forEach(card => card.classList.toggle('selected', card === only));
+
 // Click: select just this photo. ⌘/Ctrl-click: add or remove it. Shift-click: select a range.
-function select(card, e) {
+function select(clicked, e) {
   const all = cards();
   if (e.shiftKey && anchor?.isConnected) {
-    const [a, b] = [all.indexOf(anchor), all.indexOf(card)].sort((x, y) => x - y);
-    all.slice(a, b + 1).forEach(c => c.classList.add('selected'));
-  } else if (e.metaKey || e.ctrlKey) card.classList.toggle('selected');
-  else selectOnly(card);
-  anchor = card;
+    const [a, b] = [all.indexOf(anchor), all.indexOf(clicked)].sort((x, y) => x - y);
+    all.slice(a, b + 1).forEach(card => card.classList.add('selected'));
+  } else if (e.metaKey || e.ctrlKey) {
+    clicked.classList.toggle('selected');
+  } else {
+    selectOnly(clicked);
+  }
+  anchor = clicked;
 }
-
-// Remember the current order so undo can return to it; `undoFiles` reverses a change made on disk, `redoFiles` makes it again.
-function remember(undoFiles, redoFiles) { history.push(step(cards(), selectedCards(), movedCards(), undoFiles, redoFiles)); future.length = 0; }
-
-// An undo or redo step: run `files`, then show `order` with `chosen` (the photos the change was made to) selected and
-// scrolled into view, so you see where it happened, and the `moved` photos marked. It returns its opposite, which goes
-// back to the order and marks it found and runs `back`; so undoing makes a redo step and redoing makes an undo step.
-const step = (order, chosen, moved, files, back) => async () => {
-  const now = cards(), nowMoved = movedCards();
-  if (files) await locked(files);   // a plain move has no files to change
-  animate(() => {
-    grid.replaceChildren(...order);
-    cards().forEach(c => { c.classList.toggle('selected', chosen.includes(c)); c.classList.toggle('moved', moved.includes(c)); });
-    document.documentElement.style.scrollPaddingTop = header.offsetHeight + 12 + 'px';   // stop clear of the toolbar, however tall
-    chosen.find(c => c.isConnected)?.scrollIntoView({ block: 'nearest' });
-  });
-  return step(now, chosen, nowMoved, back, files);
-};
-
-// Make a change to the grid with the photos sliding to their new places (drop, delete, undo/redo). Only the cards on
-// screen take part: Chrome snapshots every one that does first, and with hundreds of photos that froze the page for seconds.
-function animate(change) {
-  const shown = cards().filter(c => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
-  shown.forEach(c => c.style.viewTransitionName = 'match-element');
-  document.startViewTransition(change).finished.finally(() => shown.forEach(c => c.style.viewTransitionName = ''));
-}
-
-// Move the selected photos, as a block, to just before (or after) the target photo.
-function moveSelected(target, after) {
-  if (target.classList.contains('selected')) return;
-  const chosen = selectedCards(), order = cards().filter(c => !chosen.includes(c));
-  order.splice(order.indexOf(target) + after, 0, ...chosen);
-  if (order.every((c, i) => c === grid.children[i])) return;   // dropped where they already are: nothing to undo
-  remember();
-  animate(() => { target[after ? 'after' : 'before'](...chosen); chosen.forEach(c => c.classList.add('moved')); });
-}
-
-$('del').onclick = async () => {
-  const chosen = selectedCards();
-  if (!await confirmEdit(`Move ${chosen.length} photo(s) to the "deleted" subfolder?\n\n${shortList(chosen.map(c => c.dataset.name))}`)) return;
-  const trash = await dir.getDirectoryHandle('deleted', { create: true });
-  const toTrash = async c => {
-    let name = c.dataset.name;
-    while (await exists(trash, name)) name = '_' + name; // never overwrite
-    await move(c, trash, name);
-  };
-  const restore = async c => {   // undo: back under its name, unless a file has taken it meanwhile (added in Finder, say)
-    if (await exists(dir, c.dataset.name)) throw new Error(`${c.dataset.name}: a file with this name was added to the folder meanwhile`);
-    await move(c, dir, c.dataset.name);
-  };
-  const all = go => async () => { for (const c of chosen) await go(c); };
-  remember(all(restore), all(toTrash));
-  await locked(all(toTrash));
-  animate(() => chosen.forEach(c => c.remove()));
-};
-
-$('rename').onclick = async () => {
-  const todo = targetNames().filter(([c, name]) => c.dataset.name !== name);
-  if (!await confirmEdit(`Relabel ${todo.length} photo(s)?\n\n${shortList(todo.map(([c, name]) => `${c.dataset.name}  →  ${name}`))}`)) return;
-  const oldNames = todo.map(([c]) => [c, c.dataset.name]);
-  remember(() => renameAll(oldNames), () => renameAll(todo));   // before renaming, so the grid changes find undo available
-  await locked(() => renameAll(todo));
-  $('newname').value = ''; update();   // so the next photos selected don't get this name by mistake
-};
-
-// Rename [card, newName] pairs. A file whose current name another photo is about to take first steps aside to a
-// temporary name (its card keeps showing the old name), so no file lands on a name another file still has; then each
-// file takes its new name and its card shows it, one after another. h.name is a file's name on disk meanwhile.
-// Within each pass all names differ, so the moves can run side by side. A move replaces any file already under the new
-// name, so names are compared as Mac and Windows do (ignoring capitals), and a temporary name no file has is picked
-// (more ".tmp-" in front if one is left over from a relabel that failed partway). The folder is listed first: a file
-// added outside this page (in Finder, say) that has a new name already stops the relabel before anything moves.
-async function renameAll(pairs) {
-  const key = name => name.toLowerCase();
-  const taken = new Set(pairs.map(([, name]) => key(name))), shown = new Set(cards().map(c => key(c.h.name))), used = new Set();
-  for await (const name of dir.keys()) used.add(key(name));
-  const clash = pairs.find(([, name]) => used.has(key(name)) && !shown.has(key(name)));
-  if (clash) throw new Error(`${clash[1]}: a file with this name was added to the folder meanwhile; nothing was renamed`);
-  const aside = pairs.filter(([c]) => taken.has(key(c.h.name))).map(([c]) => {
-    let tmp = '.tmp-' + c.h.name;
-    while (used.has(key(tmp))) tmp = '.tmp-' + tmp;
-    used.add(key(tmp));
-    return [c, tmp];
-  });
-  await inParallel(aside, 6, ([c, tmp]) => move(c, tmp));
-  await inParallel(pairs, 6, async ([c, name]) => {
-    await move(c, name);
-    c.dataset.name = name;
-    URL.revokeObjectURL(c.dataset.full);   // a file's URL stops reading once the file is renamed
-    c.dataset.full = await c.h.getFile().then(URL.createObjectURL, () => '');   // '' if it can't be read, as when loading
-  });
-}
-
-// Move a card's file (to a new name, or another folder and name); an error names the photo.
-const move = (c, ...to) => c.h.move(...to).catch(e => { throw new Error(`${c.dataset.name}: ${e.message}`); });
-
-// Move files (delete, relabel, or undo/redo of one) with the page locked, so nothing else changes meanwhile: toolbar
-// and photos ignore the mouse (inert), keys and clicks elsewhere are ignored (they check grid.inert), and "Busy" shows
-// (CSS). Photos still loading come first: a file being read can't be renamed or moved.
-// If a move fails (the folder was changed outside this page, say), the change stops there and the folder is read again, so the
-// screen shows what's on disk; the error says which photo. Undo starts afresh then.
-async function locked(work) {
-  header.inert = grid.inert = true;
-  const failed = await (async () => { await loading?.catch(() => {}); await work(); })().catch(e => e);
-  header.inert = grid.inert = false;   // before reading the folder again: load() locks the page itself while listing it
-  if (failed) { load(true); throw new Error(`${failed.message}\nThe folder has been read again, to show it as it is now.`); }
-}
-
-// Large-photo viewer: ← → to flip, Esc or a click outside the photo to close (closedby).
-function view(card) {
-  if (!card) return;   // already at the first or last photo
-  viewing = card;
-  const img = viewer.querySelector('img'), full = card.dataset.full;   // none yet while loading, '' if it can't be read
-  img.hidden = !full;
-  if (full && img.src !== full) img.src = full;   // only a different photo: setting the same one again reloads it
-  viewer.querySelector('span').textContent = `${cards().indexOf(card) + 1} of ${grid.children.length} · ${card.dataset.name}` +
-    (full ? '' : full === '' ? " (can't be read)" : ' (still loading)');
-  if (!viewer.open) viewer.showModal();
-}
-
-document.onkeydown = e => {
-  if (e.target === $('newname') || grid.inert) return;   // typing in the Name box, or files being changed (see locked)
-  if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); $(e.shiftKey || e.key === 'y' ? 'redo' : 'undo').click(); }
-  else if (viewer.open) { if (e.key === 'ArrowLeft') view(viewing.previousElementSibling); if (e.key === 'ArrowRight') view(viewing.nextElementSibling); }
-  else if (e.key === 'Delete' || e.key === 'Backspace') $('del').click();   // shortcuts press the buttons, so a disabled button blocks them too
-  else if (e.key === 'Escape' && !$('help').matches(':popover-open')) selectOnly(null);   // that Esc just closes help
-};
 
 // A click on empty space (between or below the photos) clears the selection; clicks in the toolbar or viewer keep it,
 // and so does a click that just closes the help (noted on pointerdown, while the help is still open).
 let helpWasOpen;
 document.onpointerdown = () => { helpWasOpen = $('help').matches(':popover-open'); };   // braces: returning false would cancel drags
 document.onclick = e => helpWasOpen || grid.inert || e.target.closest('.card, header, dialog') || selectOnly(null);
+
+// ── Moving photos on screen ──
+
+// Move the selected photos, as a block, to just before (or after) the target photo.
+function moveSelected(target, after) {
+  if (target.classList.contains('selected')) return;
+  const chosen = selectedCards(), order = cards().filter(card => !chosen.includes(card));
+  order.splice(order.indexOf(target) + after, 0, ...chosen);
+  if (order.every((card, i) => card === grid.children[i])) return;   // dropped where they already are: nothing to undo
+  remember();
+  animate(() => {
+    target[after ? 'after' : 'before'](...chosen);
+    chosen.forEach(card => card.classList.add('moved'));
+  });
+}
+
+// Make a change to the grid with the photos sliding to their new places (drop, delete, undo/redo). Only the cards on
+// screen take part: Chrome snapshots every one that does first, and with hundreds of photos that froze the page for seconds.
+function animate(change) {
+  const shown = cards().filter(card => {
+    const r = card.getBoundingClientRect();
+    return r.bottom > 0 && r.top < innerHeight;
+  });
+  shown.forEach(card => card.style.viewTransitionName = 'match-element');
+  document.startViewTransition(change).finished.finally(() => shown.forEach(card => card.style.viewTransitionName = ''));
+}
+
+// A drag of this page's photos (marked when it starts), not a file from outside. Read from the drag itself: Chrome
+// doesn't always say when a drag has ended, so a flag set at the start could stay on.
+const ours = e => e.dataTransfer.types.includes('application/x-photo-sorter');
 
 // Scroll while dragging near the top (just below the toolbar, however tall) or bottom of the window: slowly at first,
 // ten times faster right at the edge, so a big folder can be crossed. A drag from outside (a file from Finder, say)
@@ -440,12 +398,228 @@ document.ondragover = e => {
   const speed = f => 20 + 180 * Math.min(f, 1) ** 2;
   if (up > 0) scrollBy(0, -speed(up));
   if (down > 0) scrollBy(0, speed(down));
-  if (!ours(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; }
+  if (!ours(e)) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  }
 };
-const clearMarker = () => grid.querySelectorAll('.before, .after').forEach(c => c.classList.remove('before', 'after'));
+const clearMarker = () => {
+  grid.querySelectorAll('.drop-before, .drop-after').forEach(card => card.classList.remove('drop-before', 'drop-after'));
+};
 document.ondrop = e => { e.preventDefault(); clearMarker(); };
 document.ondragend = clearMarker;
-document.onkeyup = e => e.key === 'Alt' && clearMarker();   // Option/Alt let go: no move on click now (see makeCard)
+// Option/Alt let go: no move on click now (see makeCard). Braces: returning false would stop Space pressing a focused button.
+document.onkeyup = e => { if (e.key === 'Alt') clearMarker(); };
+
+// ── Undo and redo ──
+
+// Remember the current order so undo can return to it; `undoFiles` reverses a change made on disk, `redoFiles` makes it again.
+function remember(undoFiles, redoFiles) {
+  undos.push(step(cards(), selectedCards(), movedCards(), undoFiles, redoFiles));
+  redos.length = 0;
+}
+
+// An undo or redo step: run `files`, then show `order` with `chosen` (the photos the change was made to) selected and
+// scrolled into view, so you see where it happened, and the `moved` photos marked. It returns its opposite, which goes
+// back to the order and marks it found and runs `back`; so undoing makes a redo step and redoing makes an undo step.
+const step = (order, chosen, moved, files, back) => async () => {
+  const now = cards(), nowMoved = movedCards();
+  if (files) await whileLocked(files);   // a plain move has no files to change
+  animate(() => {
+    grid.replaceChildren(...order);
+    cards().forEach(card => {
+      card.classList.toggle('selected', chosen.includes(card));
+      card.classList.toggle('moved', moved.includes(card));
+    });
+    // Stop clear of the toolbar, however tall
+    document.documentElement.style.scrollPaddingTop = header.offsetHeight + 12 + 'px';
+    chosen.find(card => card.isConnected)?.scrollIntoView({ block: 'nearest' });
+  });
+  return step(now, chosen, nowMoved, back, files);
+};
+
+const replay = async (from, to) => from.length && to.push(await from.pop()());
+$('undo').onclick = () => replay(undos, redos);
+$('redo').onclick = () => replay(redos, undos);
+
+// ── Changing files: delete and relabel ──
+
+// Ask Chrome for permission to change files, then ask the user to confirm.
+const confirmEdit = async msg => (await dir.requestPermission({ mode: 'readwrite' })) === 'granted' && confirm(msg);
+// The first 15 lines of a list for a confirm box (Chrome cuts very long ones off).
+const shortList = lines => lines.slice(0, 15).join('\n') + (lines.length > 15 ? `\n…and ${lines.length - 15} more` : '');
+const exists = (folder, name) => folder.getFileHandle(name).then(() => true, () => false);
+
+$('del').onclick = async () => {
+  const chosen = selectedCards();
+  const list = shortList(chosen.map(card => card.dataset.name));
+  if (!await confirmEdit(`Move ${chosen.length} photo(s) to the "deleted" subfolder?\n\n${list}`)) return;
+  const trash = await dir.getDirectoryHandle('deleted', { create: true });
+  const toTrash = async card => {
+    let name = card.dataset.name;
+    while (await exists(trash, name)) name = '_' + name;   // never overwrite
+    await moveFile(card, trash, name);
+  };
+  const restore = async card => {   // undo: back under its name, unless a file has taken it meanwhile (added in Finder, say)
+    if (await exists(dir, card.dataset.name)) {
+      throw new Error(`${card.dataset.name}: a file with this name was added to the folder meanwhile`);
+    }
+    await moveFile(card, dir, card.dataset.name);
+  };
+  const all = go => async () => { for (const card of chosen) await go(card); };
+  remember(all(restore), all(toTrash));
+  await whileLocked(all(toTrash));
+  animate(() => chosen.forEach(card => card.remove()));
+};
+
+// The Name box: Relabel… follows what's typed in it; Enter presses Relabel…, as in a form (not while an IME is composing).
+// Braces: returning false would cancel the key, and nothing could be typed.
+$('name').oninput = update;
+$('name').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('relabel').click(); };
+
+// New name for the photo at position i: its number in brackets in front ("[01] ", "[001] " from 100 photos on), then
+// `typed` or, if that's empty, the photo's own name minus the number an earlier relabel put in front
+// ("[03] deck" → "deck"). Real names don't start with "[digits] ", so any earlier number is recognised, whatever its width.
+// ".tmp-" in front (from a relabel that failed partway, see renameAll) goes too, so relabeling again repairs the name.
+function targetName(card, i, typed) {
+  const number = String(i + 1).padStart(Math.max(2, String(grid.children.length).length), '0');
+  return card.dataset.name.replace(/^(?:\.tmp-)*(?:\[\d+\] )?(.*)(\.\w+)$/, (_, name, ext) => `[${number}] ${typed || name}${ext}`);
+}
+// [card, new name] for every photo, in screen order. Every photo gets its number; the name typed in the box goes to the
+// selected photos, or to all of them when none is selected.
+function targetNames() {
+  const typed = $('name').value.trim(), some = grid.querySelector('.selected');
+  return cards().map((card, i) => [card, targetName(card, i, !some || card.classList.contains('selected') ? typed : '')]);
+}
+
+$('relabel').onclick = async () => {
+  const todo = targetNames().filter(([card, name]) => card.dataset.name !== name);
+  const list = shortList(todo.map(([card, name]) => `${card.dataset.name}  →  ${name}`));
+  if (!await confirmEdit(`Relabel ${todo.length} photo(s)?\n\n${list}`)) return;
+  const oldNames = todo.map(([card]) => [card, card.dataset.name]);
+  remember(() => renameAll(oldNames), () => renameAll(todo));   // before renaming, so the grid changes find undo available
+  await whileLocked(() => renameAll(todo));
+  $('name').value = '';   // so the next photos selected don't get this name by mistake
+  update();
+};
+
+// Rename [card, newName] pairs. A file whose current name another photo is about to take first steps aside to a
+// temporary name (its card keeps showing the old name), so no file lands on a name another file still has; then each
+// file takes its new name and its card shows it, one after another. h.name is a file's name on disk meanwhile.
+// Within each pass all names differ, so the moves can run side by side. A move replaces any file already under the new
+// name, so names are compared as Mac and Windows do (ignoring capitals), and a temporary name no file has is picked
+// (more ".tmp-" in front if one is left over from a relabel that failed partway). The folder is listed first: a file
+// added outside this page (in Finder, say) that has a new name already stops the relabel before anything moves.
+async function renameAll(pairs) {
+  const key = name => name.toLowerCase();
+  const taken = new Set(pairs.map(([, name]) => key(name)));
+  const shown = new Set(cards().map(card => key(card.h.name)));
+  const used = new Set();
+  for await (const name of dir.keys()) used.add(key(name));
+  const clash = pairs.find(([, name]) => used.has(key(name)) && !shown.has(key(name)));
+  if (clash) throw new Error(`${clash[1]}: a file with this name was added to the folder meanwhile; nothing was renamed`);
+  const aside = pairs.filter(([card]) => taken.has(key(card.h.name))).map(([card]) => {
+    let tmp = '.tmp-' + card.h.name;
+    while (used.has(key(tmp))) tmp = '.tmp-' + tmp;
+    used.add(key(tmp));
+    return [card, tmp];
+  });
+  await inParallel(aside, 6, ([card, tmp]) => moveFile(card, tmp));
+  await inParallel(pairs, 6, async ([card, name]) => {
+    await moveFile(card, name);
+    card.dataset.name = name;
+    URL.revokeObjectURL(card.dataset.full);   // a file's URL stops reading once the file is renamed
+    card.dataset.full = await card.h.getFile().then(URL.createObjectURL, () => '');   // '' if it can't be read, as when loading
+  });
+}
+
+// Move a card's file (to a new name, or another folder and name); an error names the photo.
+function moveFile(card, ...to) {
+  return card.h.move(...to).catch(e => { throw new Error(`${card.dataset.name}: ${e.message}`); });
+}
+
+// Move files (delete, relabel, or undo/redo of one) with the page locked, so nothing else changes meanwhile: toolbar
+// and photos ignore the mouse (inert), keys and clicks elsewhere are ignored (they check grid.inert), and "Busy" shows
+// (CSS). Photos still loading come first: a file being read can't be renamed or moved.
+// If a move fails (the folder was changed outside this page, say), the change stops there and the folder is read again, so the
+// screen shows what's on disk; the error says which photo. Undo starts afresh then.
+async function whileLocked(work) {
+  header.inert = grid.inert = true;
+  let failed;
+  try {
+    await loading?.catch(() => {});
+    await work();
+  } catch (e) {
+    failed = e;
+  }
+  header.inert = grid.inert = false;   // before reading the folder again: load() locks the page itself while listing it
+  if (failed) {
+    load(true);
+    throw new Error(`${failed.message}\nThe folder has been read again, to show it as it is now.`);
+  }
+}
+
+// ── Viewing: size and the large-photo viewer ──
+
+$('size').oninput = e => grid.style.setProperty('--size', e.target.value + 'px');
+
+let viewing;   // the card shown in the viewer
+// Large-photo viewer: ← → to flip, Esc or a click outside the photo to close (closedby).
+function view(card) {
+  if (!card) return;   // already at the first or last photo
+  viewing = card;
+  const img = viewer.querySelector('img'), full = card.dataset.full;   // none yet while loading, '' if it can't be read
+  img.hidden = !full;
+  if (full && img.src !== full) img.src = full;   // only a different photo: setting the same one again reloads it
+  const where = `${cards().indexOf(card) + 1} of ${grid.children.length}`;
+  const state = full ? '' : full === '' ? " (can't be read)" : ' (still loading)';
+  viewer.querySelector('span').textContent = `${where} · ${card.dataset.name}${state}`;
+  if (!viewer.open) viewer.showModal();
+}
+// A photo that won't show in the viewer was changed (rotated in Preview, say) or deleted outside this page since it was
+// read: read it again, so the viewer, drag-out and thumbnail show the new version, or it can't be read (see update).
+viewer.querySelector('img').onerror = async e => {
+  const card = viewing;
+  if (e.target.src === card.dataset.full) showPhoto(card, await readPhoto(card));
+};
+
+// ── Keyboard ── Shortcuts press the buttons, so a disabled button blocks them too.
+
+document.onkeydown = e => {
+  if (e.target === $('name') || grid.inert) return;   // typing in the Name box, or files being changed (see whileLocked)
+  if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) {
+    e.preventDefault();
+    $(e.shiftKey || e.key === 'y' ? 'redo' : 'undo').click();
+  } else if ((e.key === ' ' || e.key === 'Enter') && !e.target.closest('button, input')) {
+    // Space or Enter opens or closes the viewer, as Quick Look; a focused button or the slider keeps its own.
+    e.preventDefault();
+    const first = grid.querySelector('.selected');
+    if (viewer.open) viewer.close();
+    else if (first) view(first);
+  } else if (viewer.open) {
+    if (e.key === 'ArrowLeft') view(viewing.previousElementSibling);
+    if (e.key === 'ArrowRight') view(viewing.nextElementSibling);
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    $('del').click();
+  } else if (e.key === 'Escape' && !$('help').matches(':popover-open')) {   // that Esc just closes help
+    selectOnly(null);
+  }
+};
+
+// ── Message line ── under the buttons; it stays until closed with × or the folder is read again.
+
+function addNote(text) {
+  const span = $('note').querySelector('span');
+  span.textContent += (span.textContent && '\n') + text;
+  $('note').hidden = false;
+}
+function closeNote() {   // × or a new reading
+  $('note').hidden = true;
+  $('note').querySelector('span').textContent = '';
+}
+$('note').querySelector('button').onclick = closeNote;
+// Anything that goes wrong (a file move that fails, say) is shown; a closed picker isn't.
+window.onunhandledrejection = e => e.reason?.name !== 'AbortError' && alert(e.reason?.message || e.reason);
 </script>
 </body>
 </html>
